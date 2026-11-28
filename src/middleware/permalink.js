@@ -10,7 +10,7 @@ module.exports = function permalinkMiddleware() {
     // captured by a custom pattern for the other content type.
     if (/^\/(?:post|page)\/[^/]+(?:\.html|\.json)?\/?$/i.test(ctx.path)) return next();
     let options;
-    try { options = await think.model('options').getOptions() } catch { return next() }
+    try { options = await think.model('options').getPermalinkOptions() } catch { return next() }
     const candidates = permalink.match(ctx.path, options);
     if (!candidates.length) return next();
 
