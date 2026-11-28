@@ -17,6 +17,30 @@ test('options model uses the key column as its primary key', () => {
   assert.equal(new OptionsModel().pk, 'key');
 });
 
+test('permalink options read only the two routing keys and preserve stored values', async() => {
+  const model = new OptionsModel();
+  model.getOptions = async() => assert.fail('routing must not load all options');
+  let rows = [
+    {key: 'post_permalink', value: '/notes/{slug}'},
+    {key: 'page_permalink', value: ''}
+  ];
+  model.where = condition => {
+    assert.deepEqual(condition, {key: ['IN', ['post_permalink', 'page_permalink']]});
+    return model;
+  };
+  model.field = fields => {
+    assert.equal(fields, 'key,value');
+    return model;
+  };
+  model.select = async() => rows;
+
+  assert.deepEqual(await model.getPermalinkOptions(), {
+    post_permalink: '/notes/{slug}', page_permalink: ''
+  });
+  rows = [];
+  assert.deepEqual(await model.getPermalinkOptions(), {});
+});
+
 test('options model inserts when PostgreSQL count returns the string zero', async() => {
   const model = new OptionsModel();
   let inserted;

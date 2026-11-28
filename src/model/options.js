@@ -12,6 +12,13 @@ module.exports = class extends think.Model {
     return 'key';
   }
 
+  async getPermalinkOptions() {
+    const rows = await this.where({key: ['IN', ['post_permalink', 'page_permalink']]})
+      .field('key,value')
+      .select();
+    return Object.fromEntries(rows.map(({key, value}) => [key, value]));
+  }
+
   /**
    * get options
    * @return {} []
