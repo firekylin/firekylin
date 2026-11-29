@@ -377,7 +377,11 @@ module.exports = class extends Base {
         return false;
       }
       const where = this.getWhereCondition({[`${name}.${name}_id`]: id});
-      const result = await this
+      // Password protection needs options even when the caller requests fewer fields.
+      const fields = field.split(',').map(column => column.trim());
+      const joinedFields = fields.includes('options') ? field : field + ',options';
+      const result = await this.alias('article')
+        .field(joinedFields)
         .join({
           table: `post_${name}`,
           as: name,
