@@ -18,7 +18,7 @@ global.think = {
 
 const Post = require('../../src/model/post');
 
-test('tag and category lists use the article projection and retain filtering and pagination', async t => {
+test('ordinary and taxonomy lists use the article projection and retain filtering and pagination', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'firekylin-post-list-'));
   t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
   const db = new DatabaseSync(path.join(dir, 'fixture.sqlite'));
@@ -43,27 +43,27 @@ test('tag and category lists use the article projection and retain filtering and
   const post = new Post('post', {
     handle: SQLite, path: dir, database: 'fixture', prefix: 'fk_', logConnect: false
   });
-  for (const taxonomy of ['tag', 'cate']) {
-    const first = await post.getPostList(1, {[taxonomy]: 'topic', pageSize: 1});
+  for (const filter of [{}, {tag: 'topic'}, {cate: 'topic'}]) {
+    const first = await post.getPostList(1, {...filter, pageSize: 1});
     assert.equal(Number(first.count), 2);
     assert.equal(first.totalPages, 2);
     assert.equal(first.data[0].id, 2);
     assert.equal(first.data[0].title, '此内容被密码保护');
     assert.equal(first.data[0].options.postPasswordHash, undefined);
 
-    const second = await post.getPostList(2, {[taxonomy]: 'topic', pageSize: 1});
+    const second = await post.getPostList(2, {...filter, pageSize: 1});
     assert.equal(second.data[0].id, 1);
     assert.equal(second.data[0].summary, 'Summary');
     assert.equal(Object.hasOwn(second.data[0], 'content'), false);
     assert.equal(Object.hasOwn(second.data[0], 'markdown_content'), false);
 
-    const custom = await post.getPostList(2, {[taxonomy]: 'topic', pageSize: 1, field: 'id,title'});
+    const custom = await post.getPostList(2, {...filter, pageSize: 1, field: 'id,title'});
     assert.equal(custom.data[0].id, 1);
     assert.equal(custom.data[0].title, 'First');
     assert.equal(custom.data[0].user_id, 7);
     assert.equal(Object.hasOwn(custom.data[0], 'summary'), false);
 
-    const protectedCustom = await post.getPostList(1, {[taxonomy]: 'topic', pageSize: 1, field: 'id,title'});
+    const protectedCustom = await post.getPostList(1, {...filter, pageSize: 1, field: 'id,title'});
     assert.equal(protectedCustom.data[0].title, '此内容被密码保护');
     assert.equal(protectedCustom.data[0].options.postPasswordHash, undefined);
   }

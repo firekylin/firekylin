@@ -364,7 +364,8 @@ module.exports = class extends Base {
     page = page | 0 || 1;
     const postsListSize = Number(options.pageSize) || await this.getPostsListSize();
 
-    const field = (options.field || 'id,title,pathname,create_time,summary,comment_num,options') + ',user_id';
+    // Password protection and author lookup need these fields even for custom projections.
+    const field = (options.field || 'id,title,pathname,create_time,summary,comment_num') + ',options,user_id';
 
     if (options.tag || options.cate) {
       const name = options.tag ? 'tag' : 'cate';
@@ -377,11 +378,8 @@ module.exports = class extends Base {
         return false;
       }
       const where = this.getWhereCondition({[`${name}.${name}_id`]: id});
-      // Password protection needs options even when the caller requests fewer fields.
-      const fields = field.split(',').map(column => column.trim());
-      const joinedFields = fields.includes('options') ? field : field + ',options';
       const result = await this.alias('article')
-        .field(joinedFields)
+        .field(field)
         .join({
           table: `post_${name}`,
           as: name,
