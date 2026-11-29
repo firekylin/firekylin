@@ -13,6 +13,7 @@ function createHandler() {
 
   const app = new Application({
     ROOT_PATH: __dirname,
+    asyncLocalStorage: true,
     APP_PATH: path.join(__dirname, 'src'),
     VIEW_PATH: path.join(__dirname, 'view'),
     RUNTIME_PATH: os.tmpdir(),

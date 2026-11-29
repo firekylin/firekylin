@@ -2,6 +2,8 @@ const localeSettings = require('../service/i18n-settings');
 const captcha = require('../service/captcha');
 const {CREDENTIAL_PREFIX} = require('../ai/store');
 
+const requestOptions = Symbol('requestOptions');
+
 function isDuplicateKey(error) {
   return ['ER_DUP_ENTRY', '23505', 'SQLITE_CONSTRAINT', 'SQLITE_CONSTRAINT_PRIMARYKEY'].includes(error.code) ||
     /duplicate key|unique constraint|UNIQUE constraint failed/i.test(error.message || '');
@@ -24,7 +26,18 @@ module.exports = class extends think.Model {
    * @return {} []
    */
   async getOptions(includePrivate = false) {
-    const data = await this.select();
+    const ctx = think.app?.currentContext;
+    // Write requests may read their changes back in the same request.
+    const state = ctx && !ctx.res.writableEnded && (ctx.method === 'GET' || ctx.method === 'HEAD')
+      ? ctx.state
+      : null;
+    if (state && !state[requestOptions]) {
+      state[requestOptions] = this.select().catch(error => {
+        delete state[requestOptions];
+        throw error;
+      });
+    }
+    const data = await (state ? state[requestOptions] : this.select());
     const ret = {};
     data.forEach(item => {
       ret[item.key] = item.value;
