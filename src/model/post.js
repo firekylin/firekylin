@@ -2,6 +2,34 @@ const {renderMarkdown} = require('../service/markdown');
 const Base = require('./base');
 const {emit, filter} = require('../plugin/runtime');
 
+function rssSummaryFields(type) {
+  // Match JS string equality even under a case-insensitive database collation.
+  let binary;
+  let length = 'length';
+  let options = '"options"';
+  if (type === 'postgresql') {
+    binary = field => `(${field} COLLATE "C")`;
+    length = 'octet_length';
+  } else if (type === 'sqlite') {
+    binary = field => `CAST(${field} AS BLOB)`;
+  } else if (type === 'mysql' || type === 'tidb') {
+    binary = field => `CAST(${field} AS BINARY)`;
+    options = '`options`';
+  } else {
+    return 'summary,content,options';
+  }
+
+  const summary = binary('summary');
+  const content = binary('content');
+  const hasSummary = `COALESCE(${length}(${summary}), 0) > 0`;
+  return [
+    'summary',
+    `CASE WHEN ${hasSummary} THEN NULL ELSE content END AS content`,
+    `CASE WHEN ${hasSummary} AND (content IS NULL OR ${summary} <> ${content}) THEN 1 ELSE 0 END AS rss_has_more`,
+    options
+  ].join(',');
+}
+
 function redactProtectedPosts(posts) {
   return posts.map(post => {
     let options = post.options || {};
@@ -459,7 +487,7 @@ module.exports = class extends Base {
     const feedFullText = await this.getFeedFullText();
 
     if (feedFullText === '0') {
-      field += 'summary,content,options';
+      field += rssSummaryFields(this.config?.type);
     } else {
       field += 'content,options';
     }
