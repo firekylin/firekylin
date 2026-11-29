@@ -18,7 +18,7 @@ const xmlSafe = value => String(value || '').replace(/[^\x09\x0A\x0D\x20-\xFF\x8
       <description><![CDATA[
       <% if (item.summary) { %>
       <%~ xmlSafe(item.summary) %>
-        <% if (item.summary !== item.content) { %>
+        <% if (item.summary !== item.content && (item.rss_has_more ?? true)) { %>
         <p class="more"><a href="<%= site.siteUrl + site.contentPermalink(item, 'post') %>" title="<%= item.title %>">[...]</a></p>
         <% } %>
       <% } else { %>
