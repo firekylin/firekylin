@@ -25,7 +25,8 @@ async function createAttachment({url, file, storage, userId}, {getModel, now, uu
       url,
       size: Number(file.size) || 0,
       mime: file.type || 'application/octet-stream',
-      storage
+      storage,
+      ...(file.aiGenerated === true ? {aiGenerated: true} : {})
     }})
   });
 }

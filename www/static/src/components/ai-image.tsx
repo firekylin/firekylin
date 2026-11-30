@@ -12,6 +12,7 @@ export async function generateImage(body: any) {
 export async function saveImage(image: any) {
     const blob = await (await fetch(`data:${image.mimeType};base64,${image.data}`)).blob();
     const data = new FormData();
+    data.append('aiGenerated', '1');
     data.append('file', blob, `ai-${Date.now()}.${image.mimeType.split('/')[1]}`);
     const res = await axios.post('/admin/api/file', data);
     if (res.data.errno !== 0) throw new Error(i18n.t(res.data.errmsg || '') || i18n.t("上传失败"));

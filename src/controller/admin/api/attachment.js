@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const Base = require('./base');
+const {mediaKind} = require('../../../service/media-kind');
 const {loadReferences} = require('../../../service/media-references');
 
 const unlink = think.promisify(fs.unlink, fs);
@@ -12,6 +13,7 @@ function parseAttachment(row) {
   }
   return Object.assign({}, row, {
     attachment: options.attachment || {},
+    mediaKind: mediaKind(options.attachment),
     url: `/attachment/${encodeURIComponent(row.pathname)}.html`
   });
 }
@@ -46,7 +48,9 @@ module.exports = class extends Base {
       .order('create_time DESC')
       .select()).map(parseAttachment);
     await this.addReferences(items);
-    const filtered = this.get('unlinked') === '1' ? items.filter(item => !item.references.length) : items;
+    const filtered = items.filter(item =>
+      (this.get('unlinked') !== '1' || !item.references.length) &&
+      (!this.get('kind') || item.mediaKind === this.get('kind')));
     const result = {count: filtered.length, currentPage: page, numsPerPage: pageSize,
       totalPages: Math.ceil(filtered.length / pageSize), data: filtered.slice((page - 1) * pageSize, page * pageSize)};
     return this.success(result);

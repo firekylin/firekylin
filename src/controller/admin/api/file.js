@@ -109,7 +109,8 @@ module.exports = class extends Base {
   async serviceUpload(service, file, config) {
     try {
       const {url: result, id} = await require('../../../service/media-upload').uploadMedia({
-        file: {...config.file, path: file}, config: {...config, type: service}, userId: this.userInfo.id
+        file: {...config.file, path: file, aiGenerated: this.post('aiGenerated') === '1'},
+        config: {...config, type: service}, userId: this.userInfo.id
       });
       // Existing upload consumers expect a URL string. Editors may opt in to
       // the attachment ID so a newly created page can retain its uploads.

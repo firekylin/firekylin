@@ -32,13 +32,16 @@ function referencesFor(attachment, posts, comments, constants) {
       type: Number(post.type) === constants.POST_ARTICLE ? 'article' :
         Number(post.type) === constants.POST_PAGE ? 'page' : 'other',
       title: post.title || `#${post.id}`,
+      href: Number(post.type) === constants.POST_ARTICLE ? `/admin/post/edit/${post.id}` :
+        Number(post.type) === constants.POST_PAGE ? `/admin/page/edit/${post.id}` :
+          options.say ? `/says/${post.id}` : `/post/${encodeURIComponent(post.pathname || '')}.html`,
       ownerId: Number(post.user_id)
     });
   }
   for (const comment of comments) {
     if (!containsUrl(comment.comment, url)) continue;
     references.push({id: Number(comment.id), type: 'comment', title: `评论 #${comment.id}`,
-      postId: Number(comment.post_id)});
+      href: '/admin/comment', postId: Number(comment.post_id)});
   }
   return references;
 }
@@ -47,7 +50,7 @@ async function loadReferences(getModel, attachments, constants) {
   if (!attachments.length) return;
   const posts = await getModel('post').setRelation(false)
     .where({type: ['!=', constants.POST_ATTACHMENT]})
-    .field('id,type,user_id,title,markdown_content,content,summary,options')
+    .field('id,type,user_id,title,pathname,markdown_content,content,summary,options')
     .select();
   const comments = await getModel('comment').field('id,post_id,comment').select();
   for (const attachment of attachments) {
