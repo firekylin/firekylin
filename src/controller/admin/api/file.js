@@ -29,10 +29,10 @@ const ALLOW_EXTS = [
   /** 图片文件 */
   /\.(gif|jpe?g|png|webp|tiff|bmp|ico)$/i,
   /** 多媒体文件 */
-  /\.(mp3|wmv|mp4|avi|flv)$/i,
+  /\.(mp3|wav|ogg|opus|aac|m4a|flac|amr|wmv|mp4|webm|mov|mkv|avi|flv)$/i,
   /** 常用档案文件 */
-  /\.(txt|xml|json|docx?|xlsx?|pptx?)$/i,
-  /\.(zip|rar|pdf|gz|tgz)$/i
+  /\.(txt|csv|md|xml|json|docx?|xlsx?|pptx?|odt|ods|odp)$/i,
+  /\.(zip|rar|7z|tar|bz2|xz|pdf|gz|tgz)$/i
 ];
 
 module.exports = class extends Base {

@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import axios from 'axios';
 import AIImage, {saveImage} from '../../components/ai-image';
 import * as React from 'react';
-import { Button, Tabs, Card, Empty, Input, Modal, Pagination, Space, Upload, message } from 'antd';
+import { Button, Tabs, Card, Checkbox, Empty, Input, Modal, Pagination, Space, Upload, message } from 'antd';
 import {
     CopyOutlined,
     DeleteOutlined,
@@ -18,6 +18,7 @@ interface Attachment {
     id: number;
     title: string;
     url: string;
+    references?: {id?: number; type: string; title: string}[];
     attachment: {
         name: string;
         url: string;
@@ -38,7 +39,9 @@ export default function Media(props: any) {
         total: 0,
         page: 1,
         keyword: '',
+        unlinked: false,
     }));
+    const [selectedIds, setSelectedIds] = React.useState<number[]>([]);
     const legacyRef = React.useRef({});
     const legacy = legacyRef.current as any;
     legacy.state = state;
@@ -61,11 +64,12 @@ export default function Media(props: any) {
     };
     legacy.load = function load(page = legacy.state.page) {
         legacy.setState({ loading: true });
+        setSelectedIds([]);
         http.get<any>('/admin/api/attachment', {
             page,
             pageSize: 24,
-            images: '1',
             keyword: legacy.state.keyword,
+            unlinked: legacy.state.unlinked ? '1' : undefined,
         }).subscribe((res) => {
             if (res.errno === 0) {
                 legacy.setState({
@@ -103,6 +107,8 @@ export default function Media(props: any) {
         const isImage = (media.mime || '').startsWith('image/');
         return (
             <Card
+                extra={<Checkbox checked={selectedIds.includes(item.id)} disabled={!!item.references?.length}
+                    onChange={event => setSelectedIds(ids => event.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))}>选择</Checkbox>}
                 key={item.id}
                 className="media-card"
                 loading={legacy.state.loading}
@@ -139,6 +145,11 @@ export default function Media(props: any) {
                         <>
                             {media.mime || i18n.t("未知类型")}
                             {media.size ? ` · ${(media.size / 1024).toFixed(1)} KB` : ''}
+                            <div>{item.references?.length ? item.references.map((reference, index) => (
+                                <div key={`${reference.type}-${reference.id || index}`}>
+                                    {({article: '文章', page: '页面', comment: '评论', other: '其他内容'} as Record<string, string>)[reference.type] || '内容'}：{reference.title}
+                                </div>
+                            )) : '未关联内容'}</div>
                         </>
                     }
                 />
@@ -150,6 +161,30 @@ export default function Media(props: any) {
             <>
                 <BreadCrumb {...props} />
                 <div className="media-page">
+                    <Space wrap>
+                        <Checkbox checked={state.unlinked} onChange={event => {
+                            legacy.setState({unlinked: event.target.checked, page: 1}, () => legacy.load(1));
+                        }}>只看未关联资源</Checkbox>
+                        <Button disabled={!selectedIds.length} danger onClick={() => Modal.confirm({
+                            title: `删除选中的 ${selectedIds.length} 个未关联资源？`,
+                            content: '本地文件会删除；远程存储文件仍需在存储服务中清理。删除时会重新检查内容关联。',
+                            onOk: async() => {
+                                let removed = 0;
+                                try {
+                                    for (const id of selectedIds) {
+                                        const response = await axios.post(`/admin/api/attachment/${id}?method=delete`);
+                                        if (response.data.errno !== 0) throw new Error(response.data.errmsg || '删除失败');
+                                        removed++;
+                                    }
+                                    message.success(`已删除 ${removed} 个资源`);
+                                } catch (error: any) {
+                                    message.error(`已删除 ${removed} 个资源，后续删除停止：${error.message}`);
+                                } finally {
+                                    legacy.load();
+                                }
+                            }
+                        })}>批量删除</Button>
+                    </Space>
                     <Space className="media-toolbar" wrap style={{display: 'flex', justifyContent: 'flex-end'}}>
                         <Input.Search
                             placeholder={i18n.t("按文件名搜索")}
@@ -178,7 +213,7 @@ export default function Media(props: any) {
                         } catch(e: any) {message.error(i18n.t(e.message || ''))} finally {setBusy(false)}
                     }}><Tabs activeKey={tab} onChange={key => {if (!busy) setTab(key)}} items={[
                         {key: 'local', label: i18n.t("本地上传"), children: <Upload.Dragger
-                            accept="image/*" name="file"
+                            name="file"
                             action="/admin/api/file"
                             showUploadList={false}
                             multiple={true}
