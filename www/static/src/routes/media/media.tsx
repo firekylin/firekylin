@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import axios from 'axios';
 import AIImage, {saveImage} from '../../components/ai-image';
 import * as React from 'react';
-import { Button, Tabs, Card, Checkbox, Empty, Input, Modal, Pagination, Space, Upload, message } from 'antd';
+import { Button, Tabs, Table, Checkbox, Input, Modal, Space, Upload, message } from 'antd';
 import {
     CopyOutlined,
     DeleteOutlined,
@@ -102,66 +102,12 @@ export default function Media(props: any) {
                     }),
         });
     };
-    legacy.renderCard = function renderCard(item: Attachment) {
-        const media = item.attachment || ({} as Attachment['attachment']);
-        const isImage = (media.mime || '').startsWith('image/');
-        return (
-            <Card
-                extra={<Checkbox checked={selectedIds.includes(item.id)} disabled={!!item.references?.length}
-                    onChange={event => setSelectedIds(ids => event.target.checked ? [...ids, item.id] : ids.filter(id => id !== item.id))}>选择</Checkbox>}
-                key={item.id}
-                className="media-card"
-                loading={legacy.state.loading}
-                cover={
-                    isImage ? (
-                        <img src={media.url} alt={item.title} loading="lazy" />
-                    ) : (
-                        <div className="media-file">
-                            {(media.name || item.title).split('.').pop()?.toUpperCase()}
-                        </div>
-                    )
-                }
-                actions={[
-                    <CopyOutlined
-                        key="copy"
-                        title={i18n.t("复制文件链接")}
-                        onClick={() => legacy.copy(media.url)}
-                    />,
-                    <LinkOutlined
-                        key="page"
-                        title={i18n.t("访问附件页面")}
-                        onClick={() => window.open(item.url, '_blank')}
-                    />,
-                    <DeleteOutlined
-                        key="delete"
-                        title={i18n.t("删除")}
-                        onClick={() => legacy.remove(item)}
-                    />,
-                ]}
-            >
-                <Card.Meta
-                    title={item.title}
-                    description={
-                        <>
-                            {media.mime || i18n.t("未知类型")}
-                            {media.size ? ` · ${(media.size / 1024).toFixed(1)} KB` : ''}
-                            <div>{item.references?.length ? item.references.map((reference, index) => (
-                                <div key={`${reference.type}-${reference.id || index}`}>
-                                    {({article: '文章', page: '页面', comment: '评论', other: '其他内容'} as Record<string, string>)[reference.type] || '内容'}：{reference.title}
-                                </div>
-                            )) : '未关联内容'}</div>
-                        </>
-                    }
-                />
-            </Card>
-        );
-    };
     legacy.render = function render() {
         return (
             <>
                 <BreadCrumb {...props} />
                 <div className="media-page">
-                    <Space wrap>
+                    <Space className="media-toolbar" wrap style={{display: 'flex', justifyContent: 'flex-end'}}>
                         <Checkbox checked={state.unlinked} onChange={event => {
                             legacy.setState({unlinked: event.target.checked, page: 1}, () => legacy.load(1));
                         }}>只看未关联资源</Checkbox>
@@ -183,9 +129,8 @@ export default function Media(props: any) {
                                     legacy.load();
                                 }
                             }
-                        })}>批量删除</Button>
-                    </Space>
-                    <Space className="media-toolbar" wrap style={{display: 'flex', justifyContent: 'flex-end'}}>
+                        })}>批量删除{selectedIds.length ? `（${selectedIds.length}）` : ''}</Button>
+
                         <Input.Search
                             placeholder={i18n.t("按文件名搜索")}
                             allowClear
@@ -231,22 +176,59 @@ export default function Media(props: any) {
                         {key: 'network', label: i18n.t("从网络上抓取"), children: <><p>{i18n.t("链接地址：")}</p><Input value={link} onChange={e => setLink(e.target.value)}/></>},
                         ...(enabled ? [{key: 'ai', label: i18n.t("AI 生成"), children: <AIImage onSelect={setSelected} onBusy={setBusy}/>}]: [])
                     ]}/></Modal>
-                    {legacy.state.data.length ? (
-                        <div className="media-grid">
-                            {legacy.state.data.map((item) => legacy.renderCard(item))}
-                        </div>
-                    ) : (
-                        <Empty description={i18n.t("暂无附件")} />
-                    )}
-                    <Pagination
-                        current={legacy.state.page}
-                        pageSize={24}
-                        total={legacy.state.total}
-                        hideOnSinglePage
-                        onChange={(page) => {
-                            legacy.setState({ page });
-                            legacy.load(page);
+                    <Table<Attachment>
+                        rowKey="id"
+                        dataSource={state.data}
+                        loading={state.loading}
+                        scroll={{x: 1000}}
+                        rowSelection={{
+                            selectedRowKeys: selectedIds,
+                            onChange: keys => setSelectedIds(keys.map(Number)),
+                            getCheckboxProps: item => ({disabled: !!item.references?.length}),
                         }}
+                        pagination={{
+                            current: state.page,
+                            pageSize: 24,
+                            total: state.total,
+                            showSizeChanger: false,
+                            hideOnSinglePage: true,
+                            onChange: page => legacy.load(page),
+                        }}
+                        columns={[
+                            {title: 'ID', dataIndex: 'id', width: 80},
+                            {title: '资源', key: 'resource', width: 300, render: (_, item) => (
+                                <Space>
+                                    {item.attachment.mime?.startsWith('image/') && (
+                                        <img src={item.attachment.url} alt="" loading="lazy"
+                                            style={{width: 48, height: 48, objectFit: 'cover', borderRadius: 4}} />
+                                    )}
+                                    <a href={item.url} target="_blank" rel="noreferrer"
+                                        style={{overflowWrap: 'anywhere'}}>{item.title}</a>
+                                </Space>
+                            )},
+                            {title: '类型', key: 'mime', width: 180,
+                                render: (_, item) => item.attachment.mime || '未知类型'},
+                            {title: '大小', key: 'size', width: 100,
+                                render: (_, item) => `${((item.attachment.size || 0) / 1024).toFixed(1)} KB`},
+                            {title: '关联内容', key: 'references', render: (_, item) => (
+                                item.references?.length ? item.references.map((reference, index) => (
+                                    <div key={`${reference.type}-${reference.id || index}`}>
+                                        {({article: '文章', page: '页面', comment: '评论', other: '其他内容'} as Record<string, string>)[reference.type] || '内容'}：{reference.title}
+                                    </div>
+                                )) : '未关联内容'
+                            )},
+                            {title: '操作', key: 'actions', width: 200, render: (_, item) => (
+                                <Space>
+                                    <Button type="link" size="small" icon={<CopyOutlined />}
+                                        onClick={() => legacy.copy(item.attachment.url)} aria-label="复制文件链接" />
+                                    <Button type="link" size="small" icon={<LinkOutlined />}
+                                        href={item.url} target="_blank" rel="noreferrer" aria-label="访问附件页面" />
+                                    <Button type="link" size="small" danger icon={<DeleteOutlined />}
+                                        disabled={!!item.references?.length}
+                                        onClick={() => legacy.remove(item)} aria-label="删除资源" />
+                                </Space>
+                            )},
+                        ]}
                     />
                 </div>
             </>
