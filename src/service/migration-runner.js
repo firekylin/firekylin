@@ -7,18 +7,23 @@ async function migrate({
   runtime = think, directory = path.join(__dirname, 'migration'), skipIfUninstalled = true
 } = {}) {
   const options = runtime.model('options');
-  let current;
-  try { current = await options.getOptions(true) } catch (error) {
+  const files = fs.readdirSync(directory).filter(file => file.endsWith('.js')).sort();
+  const migrations = files.map(file => ({file, key: `migration_${path.basename(file, '.js')}`}));
+  const keys = ['site_url', ...migrations.map(({key}) => key)];
+  let rows;
+  try {
+    rows = await options.where({key: ['IN', keys]}).field('key,value').select();
+  } catch (error) {
     if (skipIfUninstalled && /no such table.*options|relation .*options.*does not exist|table .*options.*doesn't exist|ER_NO_SUCH_TABLE/i.test(error.message)) return;
     throw error;
   }
+  const current = Object.fromEntries(rows.map(({key, value}) => [key, value]));
   if (!current.site_url) {
     if (skipIfUninstalled) return;
     throw new Error('Site options must be initialized before migrations');
   }
-  for (const file of fs.readdirSync(directory).filter(file => file.endsWith('.js')).sort()) {
+  for (const {file, key} of migrations) {
     const migration = require(path.join(directory, file));
-    const key = `migration_${path.basename(file, '.js')}`;
     if (Number(current[key]) >= migration.version) continue;
     try {
       await migration.migrate({model: runtime.model('user'), getModel: name => runtime.model(name),
