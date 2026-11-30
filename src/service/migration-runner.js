@@ -4,7 +4,7 @@ const path = require('path');
 
 // Migration modules are ordered by filename. Only successful versions are marked.
 async function migrate({
-  runtime = think, directory = path.join(__dirname, 'migration'), skipIfUninstalled = true
+  runtime = think, directory = path.join(__dirname, 'migration'), skipIfUninstalled = true, failOnOptional = false
 } = {}) {
   const options = runtime.model('options');
   const files = fs.readdirSync(directory).filter(file => file.endsWith('.js')).sort();
@@ -30,7 +30,7 @@ async function migrate({
         config: runtime.config('model')});
       await options.updateOptions(key, String(migration.version));
     } catch (error) {
-      if (!migration.optional) throw error;
+      if (!migration.optional || failOnOptional) throw error;
       runtime.logger.error(`[migration] ${file} failed`);
     }
   }
