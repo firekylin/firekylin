@@ -62,7 +62,9 @@ function referencesFor(attachment, posts, comments, constants) {
 }
 
 async function loadReferences(getModel, attachments, constants) {
-  if (!attachments.length) return;
+  if (!attachments.length) {
+    return;
+  }
   const posts = await getModel('post').setRelation(false)
     .where({type: ['!=', constants.POST_ATTACHMENT]})
     .field('id,type,user_id,title,pathname,markdown_content,content,summary,options')

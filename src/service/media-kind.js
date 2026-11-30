@@ -16,7 +16,9 @@ function mediaKind(file = {}) {
     return 'archive';
   }
   if (mime.startsWith('text/') || /pdf|document|sheet|presentation|msword|json|xml/.test(mime) ||
-      /\.(pdf|docx?|xlsx?|pptx?|txt|csv|md|odt|ods|odp)$/.test(name)) return 'document';
+      /\.(pdf|docx?|xlsx?|pptx?|txt|csv|md|odt|ods|odp)$/.test(name)) {
+    return 'document';
+  }
   return 'other';
 }
 
