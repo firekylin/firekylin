@@ -23,3 +23,12 @@ test('matches URLs with query parameters but avoids longer filename prefixes', (
   assert.equal(containsUrl('https://cdn.example/file.zip?download=1', attachment.attachment.url), true);
   assert.equal(containsUrl('anything', ''), false);
 });
+
+test('attachment page links protect files in both content and comments', () => {
+  const item = {...attachment, url: '/attachment/resource.html'};
+  const posts = [{id: 1, type: 0, markdown_content: '[file](/attachment/resource.html)'}];
+  const comments = [{id: 2, post_id: 1, comment: '<a href="https://blog.example/attachment/resource.html">file</a>'}];
+  assert.deepEqual(referencesFor(item, posts, comments, constants).map(reference => reference.type),
+    ['article', 'comment']);
+  assert.equal(referencesFor(item, [{id: 3, content: '/attachment/resource.html.old'}], [], constants).length, 0);
+});

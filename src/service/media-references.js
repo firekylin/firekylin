@@ -1,32 +1,45 @@
 'use strict';
 
 function parseOptions(value) {
-  if (value && typeof value === 'object') return value;
-  try { return JSON.parse(value || '{}') || {} } catch { return {} }
+  if (value && typeof value === 'object') {
+    return value;
+  }
+  try {
+    return JSON.parse(value || '{}') || {};
+  } catch {
+    return {};
+  }
 }
 
 // Match whole references rather than prefixes (a.zip must not match a.zip.old).
 function containsUrl(value, url) {
-  if (!url) return false;
+  if (!url) {
+    return false;
+  }
   const text = String(value || '').replace(/&amp;/g, '&').replace(/\\\//g, '/');
   let offset = text.indexOf(url);
   while (offset !== -1) {
     const after = text[offset + url.length];
-    if (!after || /[\s"'<>\])}?#]/.test(after)) return true;
+    if (!after || /[\s"'<>\])}?#]/.test(after)) {
+      return true;
+    }
     offset = text.indexOf(url, offset + 1);
   }
   return false;
 }
 
 function referencesFor(attachment, posts, comments, constants) {
-  const url = attachment.attachment.url;
+  const urls = [attachment.attachment.url, attachment.url].filter(Boolean);
+  const referencesUrl = value => urls.some(url => containsUrl(value, url));
   const references = [];
   for (const post of posts) {
     const options = parseOptions(post.options);
     const ids = Array.isArray(options.attachmentIds) ? options.attachmentIds.map(Number) : [];
     if (!ids.includes(Number(attachment.id)) &&
         ![post.markdown_content, post.content, post.summary, JSON.stringify(options)]
-          .some(value => containsUrl(value, url))) continue;
+          .some(referencesUrl)) {
+      continue;
+    }
     references.push({
       id: Number(post.id),
       type: Number(post.type) === constants.POST_ARTICLE ? 'article' :
@@ -39,7 +52,9 @@ function referencesFor(attachment, posts, comments, constants) {
     });
   }
   for (const comment of comments) {
-    if (!containsUrl(comment.comment, url)) continue;
+    if (!referencesUrl(comment.comment)) {
+      continue;
+    }
     references.push({id: Number(comment.id), type: 'comment', title: `评论 #${comment.id}`,
       href: '/admin/comment', postId: Number(comment.post_id)});
   }

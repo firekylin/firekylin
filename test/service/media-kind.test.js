@@ -17,7 +17,12 @@ test('persists explicit AI provenance without guessing historical filenames', as
   for (const aiGenerated of [undefined, true]) {
     let row;
     await createAttachment({url: '/ai-test.png', file: {name: 'ai-test.png', aiGenerated}, storage: 'local', userId: 1}, {
-      getModel: () => ({addPost: async value => { row = value; return {id: 1}; }}),
+      getModel: () => ({
+        addPost: async value => {
+          row = value;
+          return {id: 1};
+        }
+      }),
       now: () => '2026-12-01 12:00:00', uuid: () => 'test'
     });
     assert.equal(JSON.parse(row.options).attachment.aiGenerated, aiGenerated);
