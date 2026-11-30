@@ -3,12 +3,11 @@ import {useTranslation} from 'react-i18next';
 import axios from 'axios';
 import AIImage, {saveImage} from '../../components/ai-image';
 import * as React from 'react';
-import { Button, Tabs, Card, Empty, Input, Modal, Pagination, Space, Upload, message } from 'antd';
+import { Button, Tabs, Table, Tag, Select, Checkbox, Input, Modal, Space, Upload, message } from 'antd';
 import {
     CopyOutlined,
     DeleteOutlined,
     InboxOutlined,
-    LinkOutlined,
 } from '@ant-design/icons';
 import BreadCrumb from '../../components/breadcrumb';
 import { http } from '../../utils/http';
@@ -18,14 +17,28 @@ interface Attachment {
     id: number;
     title: string;
     url: string;
+    references?: {id?: number; type: string; title: string; href?: string}[];
+    mediaKind?: string;
     attachment: {
         name: string;
         url: string;
         size: number;
         mime: string;
         storage: string;
+        aiGenerated?: boolean;
     };
 }
+const kindLabels: Record<string, string> = {
+    image: '图片', audio: '音频', video: '视频', archive: '压缩包', document: '文档', other: '其他',
+};
+
+function formatSize(value: number) {
+    if (!Number.isFinite(value) || value <= 0) return '0 B';
+    const unit = value >= 1024 ** 3 ? 'GB' : value >= 1024 ** 2 ? 'MB' : value >= 1024 ? 'KB' : 'B';
+    const divisor = {GB: 1024 ** 3, MB: 1024 ** 2, KB: 1024, B: 1}[unit];
+    return `${Number((value / divisor).toFixed(2))} ${unit}`;
+}
+
 export default function Media(props: any) {
     useTranslation('admin');
     const [open, setOpen] = React.useState(false), [tab, setTab] = React.useState('local');
@@ -38,7 +51,10 @@ export default function Media(props: any) {
         total: 0,
         page: 1,
         keyword: '',
+        unlinked: false,
+        kind: '',
     }));
+    const [selectedIds, setSelectedIds] = React.useState<number[]>([]);
     const legacyRef = React.useRef({});
     const legacy = legacyRef.current as any;
     legacy.state = state;
@@ -61,11 +77,13 @@ export default function Media(props: any) {
     };
     legacy.load = function load(page = legacy.state.page) {
         legacy.setState({ loading: true });
+        setSelectedIds([]);
         http.get<any>('/admin/api/attachment', {
             page,
             pageSize: 24,
-            images: '1',
             keyword: legacy.state.keyword,
+            kind: legacy.state.kind || undefined,
+            unlinked: legacy.state.unlinked ? '1' : undefined,
         }).subscribe((res) => {
             if (res.errno === 0) {
                 legacy.setState({
@@ -98,59 +116,38 @@ export default function Media(props: any) {
                     }),
         });
     };
-    legacy.renderCard = function renderCard(item: Attachment) {
-        const media = item.attachment || ({} as Attachment['attachment']);
-        const isImage = (media.mime || '').startsWith('image/');
-        return (
-            <Card
-                key={item.id}
-                className="media-card"
-                loading={legacy.state.loading}
-                cover={
-                    isImage ? (
-                        <img src={media.url} alt={item.title} loading="lazy" />
-                    ) : (
-                        <div className="media-file">
-                            {(media.name || item.title).split('.').pop()?.toUpperCase()}
-                        </div>
-                    )
-                }
-                actions={[
-                    <CopyOutlined
-                        key="copy"
-                        title={i18n.t("复制文件链接")}
-                        onClick={() => legacy.copy(media.url)}
-                    />,
-                    <LinkOutlined
-                        key="page"
-                        title={i18n.t("访问附件页面")}
-                        onClick={() => window.open(item.url, '_blank')}
-                    />,
-                    <DeleteOutlined
-                        key="delete"
-                        title={i18n.t("删除")}
-                        onClick={() => legacy.remove(item)}
-                    />,
-                ]}
-            >
-                <Card.Meta
-                    title={item.title}
-                    description={
-                        <>
-                            {media.mime || i18n.t("未知类型")}
-                            {media.size ? ` · ${(media.size / 1024).toFixed(1)} KB` : ''}
-                        </>
-                    }
-                />
-            </Card>
-        );
-    };
     legacy.render = function render() {
         return (
             <>
                 <BreadCrumb {...props} />
                 <div className="media-page">
                     <Space className="media-toolbar" wrap style={{display: 'flex', justifyContent: 'flex-end'}}>
+                        <Checkbox checked={state.unlinked} onChange={event => {
+                            legacy.setState({unlinked: event.target.checked, page: 1}, () => legacy.load(1));
+                        }}>只看未关联资源</Checkbox>
+                        <Button disabled={!selectedIds.length} danger onClick={() => Modal.confirm({
+                            title: `删除选中的 ${selectedIds.length} 个未关联资源？`,
+                            content: '本地文件会删除；远程存储文件仍需在存储服务中清理。删除时会重新检查内容关联。',
+                            onOk: async() => {
+                                let removed = 0;
+                                try {
+                                    for (const id of selectedIds) {
+                                        const response = await axios.post(`/admin/api/attachment/${id}?method=delete`);
+                                        if (response.data.errno !== 0) throw new Error(response.data.errmsg || '删除失败');
+                                        removed++;
+                                    }
+                                    message.success(`已删除 ${removed} 个资源`);
+                                } catch (error: any) {
+                                    message.error(`已删除 ${removed} 个资源，后续删除停止：${error.message}`);
+                                } finally {
+                                    legacy.load();
+                                }
+                            }
+                        })}>批量删除{selectedIds.length ? `（${selectedIds.length}）` : ''}</Button>
+
+                        <Select aria-label="资源类型" value={state.kind} style={{width: 130}}
+                            options={[{value: '', label: '全部类型'}, ...Object.entries(kindLabels).map(([value, label]) => ({value, label}))]}
+                            onChange={kind => legacy.setState({kind, page: 1}, () => legacy.load(1))} />
                         <Input.Search
                             placeholder={i18n.t("按文件名搜索")}
                             allowClear
@@ -178,7 +175,7 @@ export default function Media(props: any) {
                         } catch(e: any) {message.error(i18n.t(e.message || ''))} finally {setBusy(false)}
                     }}><Tabs activeKey={tab} onChange={key => {if (!busy) setTab(key)}} items={[
                         {key: 'local', label: i18n.t("本地上传"), children: <Upload.Dragger
-                            accept="image/*" name="file"
+                            name="file"
                             action="/admin/api/file"
                             showUploadList={false}
                             multiple={true}
@@ -196,22 +193,58 @@ export default function Media(props: any) {
                         {key: 'network', label: i18n.t("从网络上抓取"), children: <><p>{i18n.t("链接地址：")}</p><Input value={link} onChange={e => setLink(e.target.value)}/></>},
                         ...(enabled ? [{key: 'ai', label: i18n.t("AI 生成"), children: <AIImage onSelect={setSelected} onBusy={setBusy}/>}]: [])
                     ]}/></Modal>
-                    {legacy.state.data.length ? (
-                        <div className="media-grid">
-                            {legacy.state.data.map((item) => legacy.renderCard(item))}
-                        </div>
-                    ) : (
-                        <Empty description={i18n.t("暂无附件")} />
-                    )}
-                    <Pagination
-                        current={legacy.state.page}
-                        pageSize={24}
-                        total={legacy.state.total}
-                        hideOnSinglePage
-                        onChange={(page) => {
-                            legacy.setState({ page });
-                            legacy.load(page);
+                    <Table<Attachment>
+                        rowKey="id"
+                        dataSource={state.data}
+                        loading={state.loading}
+                        scroll={{x: 1000}}
+                        rowSelection={{
+                            selectedRowKeys: selectedIds,
+                            onChange: keys => setSelectedIds(keys.map(Number)),
+                            getCheckboxProps: item => ({disabled: !!item.references?.length}),
                         }}
+                        pagination={{
+                            current: state.page,
+                            pageSize: 24,
+                            total: state.total,
+                            showSizeChanger: false,
+                            hideOnSinglePage: true,
+                            onChange: page => legacy.load(page),
+                        }}
+                        columns={[
+                            {title: 'ID', dataIndex: 'id', width: 80},
+                            {title: '资源', key: 'resource', width: 300, render: (_, item) => (
+                                <Space>
+                                    {item.attachment.mime?.startsWith('image/') && (
+                                        <img src={item.attachment.url} alt="" loading="lazy"
+                                            style={{width: 48, height: 48, objectFit: 'cover', borderRadius: 4}} />
+                                    )}
+                                    <a href={item.url} target="_blank" rel="noreferrer"
+                                        style={{overflowWrap: 'anywhere'}}>{item.title}</a>
+                                    {item.attachment.aiGenerated && <Tag color="purple">AI 生成</Tag>}
+                                </Space>
+                            )},
+                            {title: '类型', key: 'mime', width: 180,
+                                render: (_, item) => kindLabels[item.mediaKind || 'other'] || '其他'},
+                            {title: '大小', key: 'size', width: 100,
+                                render: (_, item) => formatSize(item.attachment.size)},
+                            {title: '关联内容', key: 'references', render: (_, item) => (
+                                item.references?.length ? item.references.map((reference, index) => (
+                                    <div key={`${reference.type}-${reference.id || index}`}>
+                                        {reference.href ? <a href={reference.href} target="_blank" rel="noreferrer">《{reference.title}》</a> : `《${reference.title}》`}
+                                    </div>
+                                )) : null
+                            )},
+                            {title: '操作', key: 'actions', width: 200, render: (_, item) => (
+                                <Space>
+                                    <Button type="link" size="small" icon={<CopyOutlined />}
+                                        onClick={() => legacy.copy(item.attachment.url)} aria-label="复制文件链接" />
+                                    <Button type="link" size="small" danger icon={<DeleteOutlined />}
+                                        disabled={!!item.references?.length}
+                                        onClick={() => legacy.remove(item)} aria-label="删除资源" />
+                                </Space>
+                            )},
+                        ]}
                     />
                 </div>
             </>
