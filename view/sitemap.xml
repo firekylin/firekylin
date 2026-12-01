@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <%
 const site = await firekylin.widget('Widget_Options');
-const latestTags = await firekylin.widget('Widget_Metas_Tag_Cloud@latest', {sort: 'update_time', limit: 1});
-const tags = await firekylin.widget('Widget_Metas_Tag_Cloud');
+const tagCloud = await firekylin.widget('Widget_Metas_Tag_Cloud');
+const tags = tagCloud.toArray();
+// Keep the tag cloud's descending update_time comparison without reordering the links.
+const [latestTag] = tags.toSorted((left, right) => {
+  if (left.update_time === right.update_time) return 0;
+  return left.update_time > right.update_time ? -1 : 1;
+});
 const categories = await firekylin.widget('Widget_Metas_Category_List');
-latestTags.next();
 %>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
@@ -19,14 +23,14 @@ latestTags.next();
     <priority><%= item.type === 1 ? 0.7 : 0.6 %></priority>
   </url>
   <% }) %>
-  <% if (latestTags.have()) { %>
+  <% if (latestTag) { %>
   <url>
     <loc><%= site.siteUrl %>/tags</loc>
-    <lastmod><%= firekylin.think.datetime(latestTags.row.update_time, 'YYYY-MM-DD') %></lastmod>
+    <lastmod><%= firekylin.think.datetime(latestTag.update_time, 'YYYY-MM-DD') %></lastmod>
     <priority>0.5</priority>
   </url>
   <% } %>
-  <% while (tags.next()) { const item = tags.row; for (let pageNum = 1; pageNum <= Math.ceil(item.count / site.row.postsListSize); pageNum++) { %>
+  <% for (const item of tags) { for (let pageNum = 1; pageNum <= Math.ceil(item.count / site.row.postsListSize); pageNum++) { %>
   <url>
     <loc><%= site.siteUrl %>/tag/<%= item.pathname %><%= pageNum > 1 ? '?page=' + pageNum : '' %></loc>
     <lastmod><%= firekylin.think.datetime(item.update_time, 'YYYY-MM-DD') %></lastmod>
