@@ -51,20 +51,23 @@ module.exports = class extends Base {
    */
   async getTagArchive() {
     const data = await this.model('post_tag')
+      .field('tag.id,tag.name,tag.pathname,article.update_time')
       .join({
         table: 'post',
+        as: 'article',
         on: ['post_id', 'id']
       })
       .join({
         table: 'tag',
+        as: 'tag',
         on: ['tag_id', 'id']
       })
       .where({
-        type: 0,
-        status: 3,
-        is_public: 1
+        'article.type': firekylin.POST_ARTICLE,
+        'article.status': firekylin.POST_PUBLISH,
+        'article.is_public': firekylin.POST_PUBLIC
       })
-      .order('update_time DESC')
+      .order('article.update_time DESC')
       .select();
 
     const result = {};
