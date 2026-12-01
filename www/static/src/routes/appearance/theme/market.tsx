@@ -1,7 +1,7 @@
 import i18n from '@admin/i18n';
 import {useTranslation} from 'react-i18next';
 import {useEffect, useState} from 'react';
-import {Alert, Button, Empty, Image, Input, message, Modal, Space, Spin, Tag} from 'antd';
+import {Alert, Button, Empty, Input, message, Modal, Space, Spin, Tag} from 'antd';
 import axios from 'axios';
 import {gt, valid} from 'semver';
 import {Link} from '../../../utils/router';
@@ -22,8 +22,8 @@ function ThemePreview({url, name, onOpen}: {url?: string; name: string; onOpen: 
     } catch { /* No valid preview URL. */ }
     return <div className="theme-preview">
         {safeUrl && !failed ? <>
-            <Image src={safeUrl} alt={i18n.t("{{value0}} 预览", {value0: name})} onError={() => setFailed(true)}
-                preview={false} />
+            <img src={safeUrl} alt={i18n.t("{{value0}} 预览", {value0: name})} loading="lazy" decoding="async"
+                onError={() => setFailed(true)} />
             <button type="button" className="theme-preview-trigger"
                 aria-label={i18n.t("查看 {{value0}} 大图", {value0: name})} onClick={onOpen} />
         </> : <span>{i18n.t("暂无预览")}</span>}

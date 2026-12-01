@@ -20,7 +20,10 @@ it('searches themes and requests installation of the selected version', async() 
     vi.spyOn(Modal, 'confirm').mockImplementation((options: any) => { options.onOk(); return {} as any });
     const view = render(<MemoryRouter><ThemeMarket /></MemoryRouter>);
     const card = (await view.findByText('Paper')).closest('.theme-card') as HTMLElement;
-    expect(within(card).getByRole('img', {name: 'Paper 预览'})).toHaveAttribute('src', 'https://example.com/paper.png');
+    const thumbnail = within(card).getByRole('img', {name: 'Paper 预览'});
+    expect(thumbnail).toHaveAttribute('src', 'https://example.com/paper.png');
+    expect(thumbnail).toHaveAttribute('loading', 'lazy');
+    expect(thumbnail).toHaveAttribute('decoding', 'async');
     expect(within(card).getByText('版本 1.0.0')).toBeInTheDocument();
     fireEvent.click(within(card).getByRole('button', {name: /安\s*装/}));
     await waitFor(() => expect(axios.post).toHaveBeenCalledWith('/admin/api/marketplace',
@@ -46,6 +49,7 @@ it('shows a placeholder when the preview is unavailable and the installed state'
     const card = (await view.findByText('Paper')).closest('.theme-card') as HTMLElement;
     fireEvent.error(within(card).getByRole('img', {name: 'Paper 预览'}));
     expect(within(card).getByText('暂无预览')).toBeInTheDocument();
+    expect(within(card).queryByRole('button', {name: '查看 Paper 大图'})).not.toBeInTheDocument();
     expect(within(card).getByText('已安装')).toBeInTheDocument();
     expect(within(card).queryByRole('button', {name: /安\s*装/})).not.toBeInTheDocument();
 });
@@ -68,7 +72,9 @@ it('opens the full theme image in a lightbox without installing the theme', asyn
     const view = render(<ConfigProvider theme={{token: {motion: false}}}><MemoryRouter><ThemeMarket /></MemoryRouter></ConfigProvider>);
     fireEvent.click(await view.findByRole('button', {name: '查看 Paper 大图'}));
     await waitFor(() => expect(view.getByRole('dialog')).toBeInTheDocument());
-    expect(document.querySelector('.theme-lightbox-image')).toHaveAttribute('src', 'https://example.com/paper.png');
+    const fullImage = document.querySelector('.theme-lightbox-image');
+    expect(fullImage).toHaveAttribute('src', 'https://example.com/paper.png');
+    expect(fullImage).not.toHaveAttribute('loading');
     expect(axios.post).not.toHaveBeenCalled();
     fireEvent.click(document.querySelector('.ant-modal-close') as HTMLElement);
     await waitFor(() => expect(view.queryByRole('dialog', {name: 'Paper 预览'})).not.toBeInTheDocument());
