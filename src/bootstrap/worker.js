@@ -116,12 +116,13 @@ const pluginManager = existingPluginManager || new PluginManager({
     return decode(await think.model('options').getCredentialValue(SETTINGS_KEY));
   },
   stateStore: new PluginStateStore({
+    getOptionValues: keys => think.model('options').getOptionValues(keys),
     getCredentialValue: key => think.model('options').getCredentialValue(key),
     setCredentialValue: (key, value) => think.model('options').setCredentialValue(key, value)
   }),
   aiAudit: new Audit({model: () => think.model('ai_audit_log')}),
   aiStore: new AIStore({
-    getOptions: includePrivate => think.model('options').getOptions(includePrivate),
+    getOptionValues: keys => think.model('options').getOptionValues(keys),
     updateOptions: (key, value) => think.model('options').updateOptions(key, value),
     getCredentialValue: key => think.model('options').getCredentialValue(key),
     setCredentialValue: (key, value) => think.model('options').setCredentialValue(key, value),

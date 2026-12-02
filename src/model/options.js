@@ -14,11 +14,14 @@ module.exports = class extends think.Model {
     return 'key';
   }
 
-  async getPermalinkOptions() {
-    const rows = await this.where({key: ['IN', ['post_permalink', 'page_permalink']]})
-      .field('key,value')
-      .select();
+  async getOptionValues(keys) {
+    if (!keys.length) return {};
+    const rows = await this.where({key: ['IN', keys]}).field('key,value').select();
     return Object.fromEntries(rows.map(({key, value}) => [key, value]));
+  }
+
+  async getPermalinkOptions() {
+    return this.getOptionValues(['post_permalink', 'page_permalink']);
   }
 
   /**
@@ -162,7 +165,7 @@ module.exports = class extends think.Model {
   }
 
   async getCredentialValue(key) {
-    const row = await this.where({key}).find();
+    const row = await this.where({key}).field('key,value').find();
     return row && row.key ? row.value : undefined;
   }
 

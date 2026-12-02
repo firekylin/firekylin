@@ -31,7 +31,7 @@ const traceOptions = {
 if (!isVercel) {
   traceOptions.templates = async() => {
     const optionsModel = new think.model('options');
-    const {theme} = await optionsModel.getOptions();
+    const {theme = 'firekylin'} = await optionsModel.getOptionValues(['theme']);
 
     const themeErrorFilePath = path.join(think.THEMES_PATH, theme, 'error');
     try {
