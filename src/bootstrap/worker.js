@@ -186,7 +186,7 @@ firekylin.require = name => {
 };
 
 const migrationKey = Symbol.for('firekylin.schemaMigrations');
-if (!global[migrationKey]) {
+if (projectContext.config?.migrations !== 'external' && !global[migrationKey]) {
   global[migrationKey] = true;
   think.beforeStartServer(() => require('../service/migration-runner').migrate());
 }

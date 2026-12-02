@@ -77,3 +77,11 @@ test('installation requires initialized options instead of silently skipping mig
   f.runtime.model = () => brokenOptions('no such table: fk_options');
   await assert.rejects(migrate({...f, skipIfUninstalled: false}), /no such table/);
 });
+
+test('manual migration treats an optional migration failure as a deployment error', async t => {
+  const f = fixture(t);
+  f.add('020-optional', 'module.exports = {version: 1, optional: true, migrate: () => {throw Error(\'optional\')}}');
+  await assert.rejects(migrate({...f, skipIfUninstalled: false, failOnOptional: true}), /optional/);
+  assert.equal(f.current['migration_020-optional'], undefined);
+  assert.deepEqual(f.calls, []);
+});
