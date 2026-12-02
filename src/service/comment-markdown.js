@@ -1,11 +1,7 @@
 'use strict';
 
 const MarkdownIt = require('markdown-it');
-const prism = require('prismjs');
-const loadLanguages = require('prismjs/components');
-const languageComponents = require('prismjs/components.json').languages;
-
-loadLanguages.silent = true;
+const highlight = require('highlight.js');
 const createDOMPurify = require('dompurify');
 const {JSDOM} = require('jsdom');
 
@@ -32,37 +28,28 @@ async function createCommentMarkdown() {
       import('@mdit/plugin-sub'),
       import('@mdit/plugin-sup'),
       import('@mdit/plugin-spoiler'),
-      import('@mdit/plugin-katex'),
+      import('@mdit/plugin-mathjax'),
       import('@mdit/plugin-tasklist')
     ]);
   }
-  const [emoji, sub, sup, spoiler, katex, tasklist] = await plugins;
+  const [emoji, sub, sup, spoiler, mathjax, tasklist] = await plugins;
   const markdown = new MarkdownIt({
     html: true,
     breaks: true,
     linkify: true,
     typographer: true,
     highlight(code, language) {
-      const knownLanguage = Object.keys(languageComponents).some(name => {
-        const component = languageComponents[name];
-        return name !== 'meta' && (name === language ||
-          [].concat(component.alias || []).includes(language));
-      });
-      if (!knownLanguage) {
+      if (!language || !highlight.getLanguage(language)) {
         return '';
       }
-      if (!Object.hasOwn(prism.languages, language)) {
-        loadLanguages([language]);
-      }
-      const grammar = prism.languages[language];
-      return grammar ? prism.highlight(code, grammar, language) : '';
+      return highlight.highlight(code, {language, ignoreIllegals: true}).value;
     }
   });
   markdown.use(emoji.fullEmoji);
   markdown.use(sub.sub);
   markdown.use(sup.sup);
   markdown.use(spoiler.spoiler);
-  markdown.use(katex.katex, {output: 'mathml', trust: false, throwOnError: false});
+  markdown.use(mathjax.mathjax, await mathjax.createMathjaxInstance({output: 'svg', mathFence: true}));
   markdown.use(tasklist.tasklist);
   return {
     markdown,
