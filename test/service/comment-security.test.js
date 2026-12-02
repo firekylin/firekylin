@@ -310,7 +310,22 @@ test('comment markdown supports typography, emoji, scripts, spoilers, code and m
   assert.match(output, /<sub>2<\/sub>/);
   assert.match(output, /<sup>2<\/sup>/);
   assert.match(output, /spoiler/);
-  assert.match(output, /hljs-keyword/);
-  assert.match(output, /<svg/);
+  assert.match(output, /token keyword/);
+  assert.match(output, /<math[\s>]/);
+  assert.doesNotMatch(output, /<svg|<annotation/);
   assert.match(output, /line one<br>/);
+});
+
+test('Prism loads additional languages and escapes unknown language code', async() => {
+  const output = await renderMarkdown('```python\ndef hello():\n  return True\n```\n\n```unknown\n<img onerror="alert(1)">\n```');
+  assert.match(output, /token keyword/);
+  assert.match(output, /&lt;img/);
+  assert.doesNotMatch(output, /<img/);
+});
+
+test('KaTeX MathML survives sanitization without trusted commands or annotations', async() => {
+  const output = await renderMarkdown('$$\n\\frac{1}{2}\n$$\n\n$\\href{javascript:alert(1)}{click}$');
+  assert.match(output, /<math[^>]*display="block"/);
+  assert.match(output, /<mfrac>/);
+  assert.doesNotMatch(output, /<annotation|<svg|href="javascript:/);
 });
