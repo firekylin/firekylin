@@ -21,10 +21,10 @@ test('comment markdown removes unsafe links and image sources', async() => {
   assert.match(output, /href="https:\/\/example\.com\/path"/);
 });
 
-test('comment markdown escapes raw HTML while preserving safe formatting', async() => {
-  const output = await renderMarkdown('<script>alert(1)</script> **bold** ![pixel](data:image/png;base64,AA==)');
+test('comment markdown sanitizes raw HTML while preserving safe formatting', async() => {
+  const output = await renderMarkdown('<script>alert(1)</script>\n\n**bold** ![pixel](data:image/png;base64,AA==)');
   assert.doesNotMatch(output, /<script>/);
-  assert.match(output, /&lt;script&gt;/);
+  assert.doesNotMatch(output, /alert\(1\)/);
   assert.match(output, /<strong>bold<\/strong>/);
   assert.match(output, /src="data:image\/png;base64,AA=="/);
   assert.match(output, /alt="pixel"/);
@@ -38,7 +38,7 @@ test('comment markdown preserves task lists and image alt text', async() => {
 
 test('comment markdown automatically links safe bare URLs', async() => {
   const output = await renderMarkdown('Visit https://example.com/path');
-  assert.match(output, /<a href="https:\/\/example\.com\/path">https:\/\/example\.com\/path<\/a>/);
+  assert.match(output, /<a href="https:\/\/example\.com\/path"[^>]*>https:\/\/example\.com\/path<\/a>/);
 });
 
 test('comment paths decode browser-encoded post pathnames', () => {
@@ -284,4 +284,33 @@ test('legacy fallback preserves direct matches and never rescues ambiguous or ex
     assert.equal(await resolveCommentPostId(controller, url, options), null);
     await assert.rejects(new CommentService().validateCommentTarget(controller, url));
   }
+});
+
+test('comment emoji HTML renders while active HTML is removed', async() => {
+  const output = await renderMarkdown([
+    '<img class="wl-emoji" src="//example.com/emoji.png" alt="smile" onerror="alert(1)">',
+    '<a href="javascript:alert(1)" onclick="alert(1)">bad</a>',
+    '<svg onload="alert(1)"><script>alert(1)</script></svg>',
+    '<iframe srcdoc="<script>alert(1)</script>"></iframe>',
+    '<input type="text" autofocus><form action="https://evil.example"></form>'
+  ].join('\n\n'));
+  assert.match(output, /<img class="wl-emoji" src="\/\/example.com\/emoji.png" alt="smile">/);
+  assert.doesNotMatch(output, /onerror|onclick|onload|javascript:|<script|<iframe|<form|type="text"/);
+});
+
+test('comment markdown supports typography, emoji, scripts, spoilers, code and math', async() => {
+  const output = await renderMarkdown([
+    '(c) :smile: H~2~O x^2^ !!secret!!',
+    '```js\nconst answer = 42;\n```',
+    '$x^2$',
+    'line one\nline two'
+  ].join('\n\n'));
+  assert.match(output, /©/);
+  assert.match(output, /😄/);
+  assert.match(output, /<sub>2<\/sub>/);
+  assert.match(output, /<sup>2<\/sup>/);
+  assert.match(output, /spoiler/);
+  assert.match(output, /hljs-keyword/);
+  assert.match(output, /<svg/);
+  assert.match(output, /line one<br>/);
 });
