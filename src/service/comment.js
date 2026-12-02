@@ -3,7 +3,6 @@
 
 const captcha = require('./captcha');
 const crypto = require('crypto');
-const MarkdownIt = require('markdown-it');
 const {createCommentCore, CommentError} = require('../vendor/comment-core.cjs');
 const adminAuth = require('./admin-auth');
 const {ModelAdapter, CommentAdapter, UserAdapter} = require('./comment-adapter');
@@ -11,7 +10,7 @@ const parseUserAgent = require('ua-parser-js');
 const permalink = require('./permalink');
 const {emit, filterStrict} = require('../plugin/runtime');
 
-const tasklistPlugin = import('@mdit/plugin-tasklist').then(module => module.tasklist);
+const {createCommentMarkdown} = require('./comment-markdown');
 
 function smtpSettings(config, options, env = process.env) {
   env = {
@@ -120,8 +119,7 @@ function safeMarkdownUrl(value, image = false) {
 }
 
 async function renderMarkdown(value) {
-  const markdown = new MarkdownIt({html: false, linkify: true});
-  markdown.use(await tasklistPlugin);
+  const {markdown, sanitize} = await createCommentMarkdown();
   markdown.validateLink = () => true;
   let unsafeLinkDepth = 0;
   markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
@@ -143,7 +141,7 @@ async function renderMarkdown(value) {
     if (!safeMarkdownUrl(token.attrGet('src'), true)) return markdown.utils.escapeHtml(token.content);
     return renderImage(tokens, idx, options, env, self);
   };
-  return markdown.render(String(value));
+  return sanitize(markdown.render(String(value)));
 }
 
 function explicitCommentQuery(url) {
