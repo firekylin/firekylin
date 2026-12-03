@@ -1,8 +1,18 @@
+const {createHash} = require('node:crypto');
 const localeSettings = require('../service/i18n-settings');
 const captcha = require('../service/captcha');
 const {CREDENTIAL_PREFIX} = require('../ai/store');
 
 const requestOptions = Symbol('requestOptions');
+const warmOptions = new WeakMap();
+
+function invalidateOptions() {
+  const app = think.app;
+  if (!app) return;
+  warmOptions.delete(app);
+  const state = app.currentContext?.state;
+  if (state) delete state[requestOptions];
+}
 
 function isDuplicateKey(error) {
   return ['ER_DUP_ENTRY', '23505', 'SQLITE_CONSTRAINT', 'SQLITE_CONSTRAINT_PRIMARYKEY'].includes(error.code) ||
@@ -24,6 +34,76 @@ module.exports = class extends think.Model {
     return this.getOptionValues(['post_permalink', 'page_permalink']);
   }
 
+  optionsCacheKey() {
+    const {host, port, database, path, user, schema, handle} = this.config;
+    const identity = JSON.stringify([handle?.name, host, port, database, path, user, schema, this.tableName]);
+    return 'firekylin-options-' + createHash('sha256').update(identity).digest('hex');
+  }
+
+  async getOptionRows() {
+    const cache = think.config?.('optionsCache');
+    if ((cache !== true && typeof cache !== 'function') || this.config.reuseDB ||
+        Object.keys(this.options).length) return this.select();
+
+    const key = this.optionsCacheKey();
+    if (typeof cache === 'function') {
+      let pending;
+      const load = () => pending ??= Promise.resolve().then(() => this.select());
+      try {
+        const rows = await cache({action: 'read', key, load});
+        if (Array.isArray(rows) && rows.every(row => row && typeof row.key === 'string' &&
+          Object.hasOwn(row, 'value'))) return rows;
+      } catch {
+        // An unavailable cache must not take down database-backed reads.
+      }
+      return load();
+    }
+
+    const app = think.app;
+    const {handle} = this.config;
+    let entry = warmOptions.get(app);
+    if (!entry || entry.key !== key || entry.handle !== handle) {
+      entry = {key, handle};
+      const current = entry;
+      current.rows = Promise.resolve()
+        .then(() => this.select())
+        .catch(error => {
+          if (warmOptions.get(app) === current) warmOptions.delete(app);
+          throw error;
+        });
+      warmOptions.set(app, current);
+    }
+
+    return entry.rows;
+  }
+
+  async invalidateOptionsCache() {
+    invalidateOptions();
+    const cache = think.config?.('optionsCache');
+    if (typeof cache === 'function') {
+      try {
+        await cache({action: 'invalidate', key: this.optionsCacheKey()});
+      } catch (cause) {
+        throw new Error('Options were changed, but cache invalidation failed', {cause});
+      }
+    }
+  }
+
+  async afterAdd(...args) {
+    await this.invalidateOptionsCache();
+    return super.afterAdd(...args);
+  }
+
+  async afterUpdate(...args) {
+    await this.invalidateOptionsCache();
+    return super.afterUpdate(...args);
+  }
+
+  async afterDelete(...args) {
+    await this.invalidateOptionsCache();
+    return super.afterDelete(...args);
+  }
+
   /**
    * get options
    * @return {} []
@@ -35,10 +115,11 @@ module.exports = class extends think.Model {
       ? ctx.state
       : null;
     if (state && !state[requestOptions]) {
-      state[requestOptions] = this.select().catch(error => {
-        delete state[requestOptions];
+      const rows = this.getOptionRows().catch(error => {
+        if (state[requestOptions] === rows) delete state[requestOptions];
         throw error;
       });
+      state[requestOptions] = rows;
     }
     const data = await (state ? state[requestOptions] : this.select());
     const ret = {};

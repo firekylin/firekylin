@@ -84,3 +84,18 @@ npx firekylin new existing-blog --skip-initialize --db-type postgresql
 
 多个 worker、通用 IPC、PM2 和 Vercel 环境保留原有重启流程。已有插件升级、卸载和动态激活失败也仍沿用原有重启提示或 worker 重启流程。
 动态加载不会补发启动时的 `app.ready` 事件；插件应在 `register` / `activate` 中完成自身初始化。
+
+### 可选：站点配置缓存
+
+默认关闭跨请求缓存。环境变量 `FIREKYLIN_OPTIONS_CACHE=true`（或 `1`）启用内存缓存，也可在 `firekylin.config.js` 设置 `optionsCache: true`。项目配置优先；设 `false` 可关闭。没有平台限制，但内存只在当前进程共享。没有 TTL，多实例不能靠内存缓存同步配置，尤其是影响鉴权的设置。
+
+内存模式下，第一个 GET/HEAD 的 `getOptions()` 查一次整表，同一进程后续请求复用，直到通过 Options Model 成功写入。原有私有配置过滤不变；写请求和无 HTTP 上下文的读取不使用跨请求缓存。直接改数据库需要从外部清除对应缓存，或在内存模式下重启这些进程。
+
+#### 自定义缓存
+
+在 `firekylin.config.js` 把 `optionsCache` 设成函数或异步函数，接收以下两种调用：
+
+- `{action: 'read', key, load}`：返回原始的 `[{key, value}, ...]` 配置行。未命中时用 `await load()` 查询数据库，再由实现决定是否缓存。返回空值或抛错时，Firekylin 会回源。一次调用内多次执行 `load()` 只会发一次查询。
+- `{action: 'invalidate', key}`：Options Model 写入数据库后调用并等待它完成；实现要让各实例不再读取旧缓存，并防止已在途的读操作重新发布旧快照。失效失败会向调用方报错，此时数据库写入可能已经完成。
+
+`key` 是由数据库及表标识生成的字符串。如果一个缓存服务跨站点、环境使用，还应在实现里增加独立命名空间。原始配置快照可能包含 JWT、SMTP 和存储密钥；不要写入公共缓存或把内容输出到日志。外部缓存的一致性、访问控制和失效策略由实现负责。
