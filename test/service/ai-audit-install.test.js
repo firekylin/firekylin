@@ -10,7 +10,7 @@ const {migrate} = require('../../src/service/migration-runner');
 test('web installation runs all discovered migrations on its database before marking installed', async t => {
   const previous = {think: global.think, firekylin: global.firekylin};
   // No global model/config/service is available: installation must use its own database.
-  global.think = {Service: class {}, logger: {error: () => assert.fail('unexpected optional migration failure')}};
+  global.think = {Model, Service: class {}, logger: {error: () => assert.fail('unexpected optional migration failure')}};
   t.after(() => {global.think = previous.think; global.firekylin = previous.firekylin});
   const Install = require('../../src/service/install');
   const service = Object.create(Install.prototype);
@@ -18,7 +18,8 @@ test('web installation runs all discovered migrations on its database before mar
   service.dbConfig = {
     handle, path: ':memory:', database: 'migration-install', prefix: 'fresh_', logConnect: false, debounce: false
   };
-  const optionModel = new Model('options', service.dbConfig);
+  const Options = require('../../src/model/options');
+  const optionModel = new Options('options', service.dbConfig);
   optionModel.getOptions = async() => {
     const rows = await optionModel.select();
     return Object.fromEntries(rows.map(({key, value}) => [key, value]));
@@ -58,15 +59,14 @@ test('web installation runs all discovered migrations on its database before mar
     expected[key] = String(require(path.join(directory, file)).version);
     assert.equal(options[key], expected[key]);
   }
-  // Startup must read only the completion markers and site URL from the same database.
+  // Startup uses the shared raw snapshot without parsing unrelated options.
   await optionModel.add({key: 'comment', value: '{'});
   await optionModel.add({key: 'migration_removed', value: '1'});
   optionModel.getOptions = () => assert.fail('startup must not read or parse the full options table');
   const select = optionModel.select.bind(optionModel);
-  const read = t.mock.method(optionModel, 'select', async() => {
-    const rows = await select();
-    assert.deepEqual(Object.fromEntries(rows.map(({key, value}) => [key, value])), expected);
-    return rows;
+  const read = t.mock.method(optionModel, 'select', async options => {
+    assert.deepEqual(options, {field: 'key,value'});
+    return select(options);
   });
   await migrate({runtime: {model: name => {
     assert.equal(name, 'options'); return optionModel;

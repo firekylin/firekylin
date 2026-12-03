@@ -2,7 +2,7 @@ const localeSettings = require('../service/i18n-settings');
 const captcha = require('../service/captcha');
 const {CREDENTIAL_PREFIX} = require('../ai/store');
 
-const requestOptions = Symbol('requestOptions');
+const {optionsCache, optionsWritten} = require('../service/options-cache');
 
 function isDuplicateKey(error) {
   return ['ER_DUP_ENTRY', '23505', 'SQLITE_CONSTRAINT', 'SQLITE_CONSTRAINT_PRIMARYKEY'].includes(error.code) ||
@@ -14,10 +14,47 @@ module.exports = class extends think.Model {
     return 'key';
   }
 
+  async getCachedOptionValues() {
+    const {host, port, user, database, path, socketPath, prefix} = this.config || {};
+    const key = JSON.stringify([host, port, user, database, path, socketPath, prefix]);
+    for (;;) {
+      const cache = think[optionsCache] ||= new Map();
+      if (!cache.has(key)) {
+        cache.set(key, this.select({field: 'key,value'}).then(rows =>
+          Object.freeze(Object.fromEntries(rows.map(({key, value}) => [key, value])))));
+      }
+      try {
+        const values = await cache.get(key);
+        // A write may invalidate the snapshot while its query is in flight.
+        if (cache === think[optionsCache]) return values;
+      } catch (error) {
+        if (cache === think[optionsCache]) {
+          cache.delete(key);
+          throw error;
+        }
+      }
+    }
+  }
+
   async getOptionValues(keys) {
     if (!keys.length) return {};
-    const rows = await this.where({key: ['IN', keys]}).field('key,value').select();
-    return Object.fromEntries(rows.map(({key, value}) => [key, value]));
+    const values = await this.getCachedOptionValues();
+    return Object.fromEntries(keys.filter(key => Object.hasOwn(values, key)).map(key => [key, values[key]]));
+  }
+
+  afterAdd(...args) {
+    optionsWritten();
+    return super.afterAdd(...args);
+  }
+
+  afterUpdate(...args) {
+    optionsWritten();
+    return super.afterUpdate(...args);
+  }
+
+  afterDelete(...args) {
+    optionsWritten();
+    return super.afterDelete(...args);
   }
 
   async getPermalinkOptions() {
@@ -29,22 +66,7 @@ module.exports = class extends think.Model {
    * @return {} []
    */
   async getOptions(includePrivate = false) {
-    const ctx = think.app?.currentContext;
-    // Write requests may read their changes back in the same request.
-    const state = ctx && !ctx.res.writableEnded && (ctx.method === 'GET' || ctx.method === 'HEAD')
-      ? ctx.state
-      : null;
-    if (state && !state[requestOptions]) {
-      state[requestOptions] = this.select().catch(error => {
-        delete state[requestOptions];
-        throw error;
-      });
-    }
-    const data = await (state ? state[requestOptions] : this.select());
-    const ret = {};
-    data.forEach(item => {
-      ret[item.key] = item.value;
-    });
+    const ret = {...await this.getCachedOptionValues()};
     if (!includePrivate) {
       delete ret.jwt_secret;
       delete ret.comment_jwt_secret;
@@ -160,19 +182,21 @@ module.exports = class extends think.Model {
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
     }
-    const row = await this.where({key}).find();
-    return row.value;
+    return this.getCredentialValue(key);
   }
 
   async getCredentialValue(key) {
-    const row = await this.where({key}).field('key,value').find();
-    return row && row.key ? row.value : undefined;
+    const values = await this.getCachedOptionValues();
+    return Object.hasOwn(values, key) ? values[key] : undefined;
   }
 
   async setCredentialValue(key, value) {
     // Each credential has its own primary-key row, so writes for different plugins cannot overwrite each other.
     const updated = await this.where({key}).update({value});
-    if (Number(updated) > 0) return;
+    if (Number(updated) > 0) {
+      await this.getCachedOptionValues();
+      return;
+    }
     try {
       await this.add({key, value});
     } catch (error) {
@@ -180,9 +204,11 @@ module.exports = class extends think.Model {
       // Another worker inserted this key after our update attempt.
       await this.where({key}).update({value});
     }
+    await this.getCachedOptionValues();
   }
 
   async deleteCredentialValue(key) {
     await this.where({key}).delete();
+    await this.getCachedOptionValues();
   }
 };

@@ -12,33 +12,28 @@ global.think = {
 };
 
 const OptionsModel = require('../../src/model/options');
+const {invalidateOptionsCache} = require('../../src/service/options-cache');
 
 test('options model uses the key column as its primary key', () => {
   assert.equal(new OptionsModel().pk, 'key');
 });
 
-test('permalink options read only the two routing keys and preserve stored values', async() => {
-  const model = new OptionsModel();
-  model.getOptions = async() => assert.fail('routing must not load all options');
-  let rows = [
-    {key: 'post_permalink', value: '/notes/{slug}'},
-    {key: 'page_permalink', value: ''}
-  ];
-  model.where = condition => {
-    assert.deepEqual(condition, {key: ['IN', ['post_permalink', 'page_permalink']]});
-    return model;
-  };
-  model.field = fields => {
-    assert.equal(fields, 'key,value');
-    return model;
-  };
-  model.select = async() => rows;
+test.beforeEach(() => invalidateOptionsCache());
 
+test('permalink options select just the routing keys from the shared snapshot', async() => {
+  const model = new OptionsModel();
+  model.getOptions = async() => assert.fail('routing must not parse all options');
+  model.select = async options => {
+    assert.deepEqual(options, {field: 'key,value'});
+    return [
+      {key: 'post_permalink', value: '/notes/{slug}'},
+      {key: 'page_permalink', value: ''},
+      {key: 'comment', value: '{'}
+    ];
+  };
   assert.deepEqual(await model.getPermalinkOptions(), {
     post_permalink: '/notes/{slug}', page_permalink: ''
   });
-  rows = [];
-  assert.deepEqual(await model.getPermalinkOptions(), {});
 });
 
 test('options model inserts when PostgreSQL count returns the string zero', async() => {

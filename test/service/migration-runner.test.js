@@ -7,7 +7,7 @@ const path = require('node:path');
 const {migrate} = require('../../src/service/migration-runner');
 
 function brokenOptions(message) {
-  return {where: () => ({field: () => ({select: async() => {throw Error(message)}})})};
+  return {getOptionValues: async() => {throw Error(message)}};
 }
 function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'fk-migrations-'));
@@ -16,14 +16,10 @@ function fixture(t) {
   const calls = [];
   const reads = [];
   const runtime = {model: name => name === 'options' ? {
-    where: where => ({
-      field: fields => ({
-        select: async() => {
-          reads.push({where, fields});
-          return where.key[1].filter(key => Object.hasOwn(current, key)).map(key => ({key, value: current[key]}));
-        }
-      })
-    }),
+    getOptionValues: async keys => {
+      reads.push(keys);
+      return Object.fromEntries(keys.filter(key => Object.hasOwn(current, key)).map(key => [key, current[key]]));
+    },
     updateOptions: async(key, value) => {current[key] = value}
   } : {query: async sql => calls.push(sql)}, config: () => ({}), logger: {error: () => calls.push('error')}};
   const add = (name, source) => fs.writeFileSync(path.join(directory, name + '.js'), source);
@@ -35,18 +31,14 @@ test('discovers migrations in order, records successes and skips completed versi
   f.add('010-first', 'module.exports = {version: 1, migrate: async({model}) => model.query(\'first\')}');
   await migrate(f); await migrate(f);
   assert.deepEqual(f.calls, ['first', 'second']);
-  assert.deepEqual(f.reads, Array.from({length: 2}, () => ({
-    where: {key: ['IN', ['site_url', 'migration_010-first', 'migration_020-second']]}, fields: 'key,value'
-  })));
+  assert.deepEqual(f.reads, Array.from({length: 2}, () =>
+    ['site_url', 'migration_010-first', 'migration_020-second']));
   f.current.migration_other = '1';
   f.current.comment = '{';
   f.add('030-new', 'module.exports = {version: 1, migrate: async({model}) => model.query(\'new\')}');
   await migrate(f);
   assert.deepEqual(f.calls, ['first', 'second', 'new']);
-  assert.deepEqual(f.reads[2], {
-    where: {key: ['IN', ['site_url', 'migration_010-first', 'migration_020-second', 'migration_030-new']]},
-    fields: 'key,value'
-  });
+  assert.deepEqual(f.reads[2], ['site_url', 'migration_010-first', 'migration_020-second', 'migration_030-new']);
 });
 test('does not mark failures; optional failures allow later migrations and retry', async t => {
   const f = fixture(t);
