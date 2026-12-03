@@ -19,8 +19,7 @@ const Options = require('../../src/model/options');
 
 test('single-process cache reuses full reads without changing private views or write semantics', async t => {
   let enabled = false;
-  let workers = 1;
-  think.config = key => ({optionsCache: enabled, workers})[key];
+  think.config = key => key === 'optionsCache' ? enabled : undefined;
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   const parser = new SqliteParser();
@@ -114,22 +113,10 @@ test('single-process cache reuses full reads without changing private views or w
   checkReads(2);
 
   enabled = true;
-  workers = 2;
-  await read();
-  await read();
-  checkReads(2);
-  workers = 1;
-
   const env = think.app.env;
   think.app.env = 'vercel';
-  try {
-    await read();
-    await read();
-    checkReads(2);
-  } finally {
-    think.app.env = env;
-  }
   const [first, concurrent] = await Promise.all([read(), read()]);
+  think.app.env = env;
   assert.deepEqual(first, concurrent);
   assert.equal(first.title, 'First');
   checkReads(1);
@@ -186,4 +173,48 @@ test('single-process cache reuses full reads without changing private views or w
   await makeModel().afterDelete();
   assert.equal((await read()).title, 'after delete');
   checkReads(1);
+
+  const records = new Map();
+  const events = [];
+  let offline = false;
+  let failInvalidation = false;
+  enabled = async ({action, key, load}) => {
+    assert.match(key, /^firekylin-options-[a-f0-9]{64}$/);
+    events.push({action, key});
+    if (action === 'invalidate') {
+      assert.equal(load, undefined);
+      if (failInvalidation) throw new Error('shared cache invalidation unavailable');
+      records.delete(key);
+      return;
+    }
+    if (offline) {
+      await load();
+      throw new Error('shared cache unavailable after load');
+    }
+    if (!records.has(key)) {
+      const both = await Promise.all([load(), load()]);
+      assert.equal(both[0], both[1]);
+      records.set(key, both[0]);
+    }
+    return records.get(key);
+  };
+
+  assert.equal((await read()).title, 'after delete');
+  assert.equal((await read()).title, 'after delete');
+  checkReads(1);
+  assert.equal(events[0].key, events[1].key);
+  await makeModel().afterUpdate();
+  assert.deepEqual(events.at(-1), {action: 'invalidate', key: events[0].key});
+  setOption('title', 'custom updated');
+  assert.equal((await read()).title, 'custom updated');
+  checkReads(1);
+  assert.equal((await read('/other')).title, 'other site');
+  assert.notEqual(events.at(-1).key, events[0].key);
+  checkReads(1);
+
+  offline = true;
+  assert.equal((await read()).title, 'custom updated');
+  checkReads(1);
+  failInvalidation = true;
+  await assert.rejects(makeModel().afterDelete(), /Options were changed, but cache invalidation failed/);
 });

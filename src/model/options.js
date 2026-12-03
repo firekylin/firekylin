@@ -1,3 +1,4 @@
+const {createHash} = require('node:crypto');
 const localeSettings = require('../service/i18n-settings');
 const captcha = require('../service/captcha');
 const {CREDENTIAL_PREFIX} = require('../ai/store');
@@ -33,13 +34,33 @@ module.exports = class extends think.Model {
     return this.getOptionValues(['post_permalink', 'page_permalink']);
   }
 
+  optionsCacheKey() {
+    const {host, port, database, path, user, schema, handle} = this.config;
+    const identity = JSON.stringify([handle?.name, host, port, database, path, user, schema, this.tableName]);
+    return 'firekylin-options-' + createHash('sha256').update(identity).digest('hex');
+  }
+
   async getOptionRows() {
-    if (think.config?.('optionsCache') !== true || think.env === 'vercel' || think.config('workers') !== 1 ||
-        this.config.reuseDB || Object.keys(this.options).length) return this.select();
-    const {handle, host, port, database, path, user, schema} = this.config;
+    const cache = think.config?.('optionsCache');
+    if ((cache !== true && typeof cache !== 'function') || this.config.reuseDB ||
+        Object.keys(this.options).length) return this.select();
+
+    const key = this.optionsCacheKey();
+    if (typeof cache === 'function') {
+      let pending;
+      const load = () => pending ??= Promise.resolve().then(() => this.select());
+      try {
+        const rows = await cache({action: 'read', key, load});
+        if (Array.isArray(rows) && rows.every(row => row && typeof row.key === 'string' &&
+          Object.hasOwn(row, 'value'))) return rows;
+      } catch {
+        // An unavailable cache must not take down database-backed reads.
+      }
+      return load();
+    }
 
     const app = think.app;
-    const key = JSON.stringify([host, port, database, path, user, schema, this.tableName]);
+    const {handle} = this.config;
     let entry = warmOptions.get(app);
     if (!entry || entry.key !== key || entry.handle !== handle) {
       entry = {key, handle};
@@ -56,18 +77,30 @@ module.exports = class extends think.Model {
     return entry.rows;
   }
 
-  afterAdd(...args) {
+  async invalidateOptionsCache() {
     invalidateOptions();
+    const cache = think.config?.('optionsCache');
+    if (typeof cache === 'function') {
+      try {
+        await cache({action: 'invalidate', key: this.optionsCacheKey()});
+      } catch (cause) {
+        throw new Error('Options were changed, but cache invalidation failed', {cause});
+      }
+    }
+  }
+
+  async afterAdd(...args) {
+    await this.invalidateOptionsCache();
     return super.afterAdd(...args);
   }
 
-  afterUpdate(...args) {
-    invalidateOptions();
+  async afterUpdate(...args) {
+    await this.invalidateOptionsCache();
     return super.afterUpdate(...args);
   }
 
-  afterDelete(...args) {
-    invalidateOptions();
+  async afterDelete(...args) {
+    await this.invalidateOptionsCache();
     return super.afterDelete(...args);
   }
 
