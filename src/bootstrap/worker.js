@@ -20,7 +20,6 @@ const {PluginInstaller} = require('../service/plugin-installer');
 const {installPlugin} = require('../service/plugin-live-install');
 const {AIStore} = require('../ai/store');
 const {Audit} = require('../service/ai-audit');
-const {subscribeOptionsCache} = require('../service/options-cache');
 const {createPluginMediaApi} = require('../service/plugin-media');
 
 const existingPluginManager = global.firekylin && global.firekylin.plugins instanceof PluginManager
@@ -47,7 +46,6 @@ global.firekylin = {
   registerWidget: widget.registerWidget
 };
 
-subscribeOptionsCache();
 widget.ensureWidgetMap(widgets);
 widget.loadProjectWidgets(getContext());
 

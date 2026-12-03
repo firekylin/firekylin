@@ -13,6 +13,13 @@ think.Model = class {};
 const OptionsModel = require('../../src/model/options');
 const {invalidateOptionsCache} = require('../../src/service/options-cache');
 
+const cache = new Map();
+think.cache = async(name, value) => {
+  if (value === null) return cache.delete(name);
+  if (!cache.has(name)) cache.set(name, await value());
+  return cache.get(name);
+};
+
 test('getOptions shares one select across requests without sharing returned objects', async t => {
   let selects = 0;
   const model = () => {
@@ -28,7 +35,7 @@ test('getOptions shares one select across requests without sharing returned obje
 
   think.app.use(async ctx => {
     if (ctx.path === '/retry') {
-      invalidateOptionsCache();
+      await invalidateOptionsCache();
       const broken = model();
       broken.select = async() => { throw new Error('temporary failure') };
       await assert.rejects(broken.getOptions(), /temporary failure/);

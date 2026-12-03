@@ -2,7 +2,7 @@ const localeSettings = require('../service/i18n-settings');
 const captcha = require('../service/captcha');
 const {CREDENTIAL_PREFIX} = require('../ai/store');
 
-const {optionsCache, optionsWritten} = require('../service/options-cache');
+const {readOptions, invalidateOptionsCache} = require('../service/options-cache');
 
 function isDuplicateKey(error) {
   return ['ER_DUP_ENTRY', '23505', 'SQLITE_CONSTRAINT', 'SQLITE_CONSTRAINT_PRIMARYKEY'].includes(error.code) ||
@@ -15,25 +15,10 @@ module.exports = class extends think.Model {
   }
 
   async getCachedOptionValues() {
-    const {host, port, user, database, path, socketPath, prefix} = this.config || {};
-    const key = JSON.stringify([host, port, user, database, path, socketPath, prefix]);
-    for (;;) {
-      const cache = think[optionsCache] ||= new Map();
-      if (!cache.has(key)) {
-        cache.set(key, this.select({field: 'key,value'}).then(rows =>
-          Object.freeze(Object.fromEntries(rows.map(({key, value}) => [key, value])))));
-      }
-      try {
-        const values = await cache.get(key);
-        // A write may invalidate the snapshot while its query is in flight.
-        if (cache === think[optionsCache]) return values;
-      } catch (error) {
-        if (cache === think[optionsCache]) {
-          cache.delete(key);
-          throw error;
-        }
-      }
-    }
+    return readOptions(this.config, async() => {
+      const rows = await this.select({field: 'key,value'});
+      return Object.fromEntries(rows.map(({key, value}) => [key, value]));
+    });
   }
 
   async getOptionValues(keys) {
@@ -42,18 +27,18 @@ module.exports = class extends think.Model {
     return Object.fromEntries(keys.filter(key => Object.hasOwn(values, key)).map(key => [key, values[key]]));
   }
 
-  afterAdd(...args) {
-    optionsWritten();
+  async afterAdd(...args) {
+    await invalidateOptionsCache(this.config);
     return super.afterAdd(...args);
   }
 
-  afterUpdate(...args) {
-    optionsWritten();
+  async afterUpdate(...args) {
+    await invalidateOptionsCache(this.config);
     return super.afterUpdate(...args);
   }
 
-  afterDelete(...args) {
-    optionsWritten();
+  async afterDelete(...args) {
+    await invalidateOptionsCache(this.config);
     return super.afterDelete(...args);
   }
 
