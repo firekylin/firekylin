@@ -84,3 +84,11 @@ npx firekylin new existing-blog --skip-initialize --db-type postgresql
 
 多个 worker、通用 IPC、PM2 和 Vercel 环境保留原有重启流程。已有插件升级、卸载和动态激活失败也仍沿用原有重启提示或 worker 重启流程。
 动态加载不会补发启动时的 `app.ready` 事件；插件应在 `register` / `activate` 中完成自身初始化。
+
+### 可选：公开配置的进程内缓存
+
+默认关闭。可设置服务端环境变量 `FIREKYLIN_PUBLIC_OPTIONS_CACHE_TTL=30`，让同一个 Node.js 实例在 30 秒内复用已知的公开站点配置。单位为秒，最大 300；设为 0 或删除变量可关闭。不同 worker、Serverless 实例和冷启动不共享缓存，不需要 Redis。
+
+仅应用于无 Cookie、无 Authorization 且非预览的公开页面和 Feed 的 GET/HEAD。配置表里的其他值（包括密钥、插件和主题自定义设置）仍按请求读取，不会进入进程缓存。后台通过 Options Model 写入会清除当前实例的缓存；其他实例或直接写数据库的变更最多等到本实例的 TTL 到期。
+
+启用后，首次读取会拆成两条查询，命中时只查未缓存的设置。它减少的是重复传输的公开配置，不是免除回源请求的配置查询；是否值得开启取决于公开配置大小和实例复用率。

@@ -3,6 +3,25 @@ const captcha = require('../service/captcha');
 const {CREDENTIAL_PREFIX} = require('../ai/store');
 
 const requestOptions = Symbol('requestOptions');
+const warmOptions = new WeakMap();
+const publicKeys = [
+  'title', 'description', 'keywords', 'logo_url', 'miitbeian', 'site_url', 'theme',
+  'navigation', 'postsListSize', 'frontPage', 'feedFullText', 'post_permalink', 'page_permalink'
+];
+const publicActions = {
+  index: new Set(['index', 'opensearch', 'rss', 'sitemap']),
+  post: new Set(['index', 'list', 'detail', 'page', 'attachment', 'archive', 'tag', 'cate', 'search'])
+};
+
+function warmOptionsTTL(ctx) {
+  const seconds = Number(process.env.FIREKYLIN_PUBLIC_OPTIONS_CACHE_TTL || 0);
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+  if (!Object.hasOwn(publicActions, ctx.controller) || !publicActions[ctx.controller].has(ctx.action) ||
+      ctx.headers.cookie || ctx.headers.authorization || Object.hasOwn(ctx.query, 'preview')) {
+    return 0;
+  }
+  return Math.min(seconds, 300) * 1000;
+}
 
 function isDuplicateKey(error) {
   return ['ER_DUP_ENTRY', '23505', 'SQLITE_CONSTRAINT', 'SQLITE_CONSTRAINT_PRIMARYKEY'].includes(error.code) ||
@@ -24,6 +43,58 @@ module.exports = class extends think.Model {
     return this.getOptionValues(['post_permalink', 'page_permalink']);
   }
 
+  async getOptionRows(ctx) {
+    const ttl = warmOptionsTTL(ctx);
+    if (!ttl || this.config.reuseDB || Object.keys(this.options).length) return this.select();
+    const {handle, host, port, database, path, user, schema} = this.config;
+
+    const app = think.app;
+    const key = JSON.stringify([host, port, database, path, user, schema, this.tableName, ttl]);
+    let entry = warmOptions.get(app);
+    if (!entry || entry.key !== key || entry.handle !== handle || entry.expires <= Date.now()) {
+      entry = {key, handle, expires: Infinity};
+      const current = entry;
+      current.rows = Promise.resolve()
+        .then(() => this.select({field: 'key,value', where: {key: ['IN', publicKeys]}}))
+        .then(rows => {
+          // A case-insensitive collation can return a key with a different spelling.
+          if (rows.some(row => !publicKeys.includes(row.key))) {
+            if (warmOptions.get(app) === current) warmOptions.delete(app);
+            return null;
+          }
+          current.expires = Date.now() + ttl;
+          return rows;
+        })
+        .catch(error => {
+          if (warmOptions.get(app) === current) warmOptions.delete(app);
+          throw error;
+        });
+      warmOptions.set(app, current);
+    }
+
+    const cached = await entry.rows;
+    if (cached === null) return this.select();
+    // Keep private and extension settings fresh, including when the Widget asks for
+    // the JWT secret. Preserve the existing getOptions result for all consumers.
+    const fresh = await this.select({field: 'key,value', where: {key: ['NOT IN', publicKeys]}});
+    return [...cached, ...fresh];
+  }
+
+  afterAdd(...args) {
+    if (think.app) warmOptions.delete(think.app);
+    return super.afterAdd(...args);
+  }
+
+  afterUpdate(...args) {
+    if (think.app) warmOptions.delete(think.app);
+    return super.afterUpdate(...args);
+  }
+
+  afterDelete(...args) {
+    if (think.app) warmOptions.delete(think.app);
+    return super.afterDelete(...args);
+  }
+
   /**
    * get options
    * @return {} []
@@ -35,7 +106,7 @@ module.exports = class extends think.Model {
       ? ctx.state
       : null;
     if (state && !state[requestOptions]) {
-      state[requestOptions] = this.select().catch(error => {
+      state[requestOptions] = this.getOptionRows(ctx).catch(error => {
         delete state[requestOptions];
         throw error;
       });
