@@ -16,6 +16,7 @@ const {invalidateOptionsCache} = require('../../src/service/options-cache');
 const cache = new Map();
 think.cache = async(name, value) => {
   if (value === null) return cache.delete(name);
+  if (typeof value !== 'function') return cache.set(name, value);
   if (!cache.has(name)) cache.set(name, await value());
   return cache.get(name);
 };

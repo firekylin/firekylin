@@ -1,11 +1,27 @@
-const {createHash} = require('node:crypto');
+const {createHash, createCipheriv, createDecipheriv, randomBytes} = require('node:crypto');
 const {createClient, parseConnectionString} = require('@vercel/global-config');
-const {encrypt, decrypt} = require('../ai/store');
+
+function encode(value, key) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const content = Buffer.concat([cipher.update(JSON.stringify(value)), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), content]).toString('base64');
+}
+
+function decode(payload, key) {
+  const content = Buffer.from(payload, 'base64');
+  const decipher = createDecipheriv('aes-256-gcm', key, content.subarray(0, 12));
+  decipher.setAuthTag(content.subarray(12, 28));
+  return JSON.parse(Buffer.concat([decipher.update(content.subarray(28)), decipher.final()]).toString());
+}
 
 module.exports = class GlobalConfigCache {
   constructor({connection, token, teamId, secret, timeout}) {
     this.token = token;
-    this.secret = secret;
+    if (typeof secret !== 'string' || secret.length < 16) {
+      throw new TypeError('Global Config cache requires an encryption secret of at least 16 characters');
+    }
+    this.secret = createHash('sha256').update(secret).digest();
     this.timeout = timeout;
     const {id} = parseConnectionString(connection);
     this.client = createClient(connection);
@@ -14,7 +30,7 @@ module.exports = class GlobalConfigCache {
   }
 
   key(name) {
-    return 'firekylin_' + createHash('sha256').update(name).digest('hex')
+    return 'thinkcache_' + createHash('sha256').update(name).digest('hex')
       .slice(0, 48);
   }
 
@@ -22,7 +38,7 @@ module.exports = class GlobalConfigCache {
     const entry = await this.client.get(this.key(name), {consistentRead: true});
     if (!entry || entry.expires <= Date.now() || !entry.payload) return undefined;
     try {
-      return JSON.parse(decrypt(entry.payload, this.secret));
+      return decode(entry.payload, this.secret);
     } catch {
       return undefined;
     }
@@ -34,7 +50,7 @@ module.exports = class GlobalConfigCache {
       key: this.key(name),
       value: {
         expires: Date.now() + this.timeout,
-        payload: encrypt(JSON.stringify(value), this.secret)
+        payload: encode(value, this.secret)
       }
     });
   }
