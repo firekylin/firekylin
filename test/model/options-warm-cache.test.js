@@ -18,12 +18,9 @@ think.Model = class {
 const Options = require('../../src/model/options');
 
 test('single-process cache reuses full reads without changing private views or write semantics', async t => {
-  const env = 'FIREKYLIN_OPTIONS_CACHE_TTL';
-  const saved = process.env[env];
-  t.after(() => {
-    if (saved === undefined) delete process.env[env];
-    else process.env[env] = saved;
-  });
+  let enabled = false;
+  let workers = 1;
+  think.config = key => ({optionsCache: enabled, workers})[key];
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   const parser = new SqliteParser();
@@ -112,12 +109,26 @@ test('single-process cache reuses full reads without changing private views or w
     reads = 0;
   };
 
-  delete process.env[env];
   await read();
   await read();
   checkReads(2);
 
-  process.env[env] = '30';
+  enabled = true;
+  workers = 2;
+  await read();
+  await read();
+  checkReads(2);
+  workers = 1;
+
+  const env = think.app.env;
+  think.app.env = 'vercel';
+  try {
+    await read();
+    await read();
+    checkReads(2);
+  } finally {
+    think.app.env = env;
+  }
   const [first, concurrent] = await Promise.all([read(), read()]);
   assert.deepEqual(first, concurrent);
   assert.equal(first.title, 'First');
@@ -144,16 +155,17 @@ test('single-process cache reuses full reads without changing private views or w
   checkReads(2);
 
   setOption('title', 'external edit');
+  now += 24 * 60 * 60 * 1000;
   assert.equal((await read()).title, 'Saved');
   checkReads(0);
-  now += 30_000;
+  await makeModel().afterDelete();
   failRead = true;
   assert.match((await read()).error, /test database failure/);
   assert.equal((await read()).title, 'external edit');
   checkReads(2);
 
   // A query already in flight must not populate the cache after a write.
-  now += 30_000;
+  await makeModel().afterDelete();
   const starting = Promise.withResolvers();
   const finishing = Promise.withResolvers();
   delayRead = {started: starting.resolve, release: finishing.promise};

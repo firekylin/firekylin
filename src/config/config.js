@@ -22,6 +22,7 @@ module.exports = {
   host: host || process.env.HOST || projectServer.host || '0.0.0.0',
   port: port || process.env.PORT || projectServer.port || 8360,
   workers: 1,
+  optionsCache: context.config?.optionsCache === true,
 
   /**
    * markdown-it options and plugins. Project config may extend this with:

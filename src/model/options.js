@@ -5,11 +5,6 @@ const {CREDENTIAL_PREFIX} = require('../ai/store');
 const requestOptions = Symbol('requestOptions');
 const warmOptions = new WeakMap();
 
-function warmOptionsTTL() {
-  const seconds = Number(process.env.FIREKYLIN_OPTIONS_CACHE_TTL || 0);
-  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 300) * 1000 : 0;
-}
-
 function invalidateOptions() {
   const app = think.app;
   if (!app) return;
@@ -39,22 +34,18 @@ module.exports = class extends think.Model {
   }
 
   async getOptionRows() {
-    const ttl = warmOptionsTTL();
-    if (!ttl || this.config.reuseDB || Object.keys(this.options).length) return this.select();
+    if (think.config?.('optionsCache') !== true || think.env === 'vercel' || think.config('workers') !== 1 ||
+        this.config.reuseDB || Object.keys(this.options).length) return this.select();
     const {handle, host, port, database, path, user, schema} = this.config;
 
     const app = think.app;
-    const key = JSON.stringify([host, port, database, path, user, schema, this.tableName, ttl]);
+    const key = JSON.stringify([host, port, database, path, user, schema, this.tableName]);
     let entry = warmOptions.get(app);
-    if (!entry || entry.key !== key || entry.handle !== handle || entry.expires <= Date.now()) {
-      entry = {key, handle, expires: Infinity};
+    if (!entry || entry.key !== key || entry.handle !== handle) {
+      entry = {key, handle};
       const current = entry;
       current.rows = Promise.resolve()
         .then(() => this.select())
-        .then(rows => {
-          current.expires = Date.now() + ttl;
-          return rows;
-        })
         .catch(error => {
           if (warmOptions.get(app) === current) warmOptions.delete(app);
           throw error;

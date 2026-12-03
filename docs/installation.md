@@ -87,8 +87,8 @@ npx firekylin new existing-blog --skip-initialize --db-type postgresql
 
 ### 可选：站点配置的单进程缓存
 
-默认关闭。确认只有一个 Node.js 进程负责配置的读写时，可以设置服务端环境变量 `FIREKYLIN_OPTIONS_CACHE_TTL=30`。单位为秒，最大 300；设为 0 或删除变量可关闭。
+默认关闭。确认只有一个进程读写配置时，可在站点的 `firekylin.config.js` 中设置 `optionsCache: true`，重启后生效。Vercel 入口和配置了多个 ThinkJS worker 的部署不会启用此缓存。独立部署的多个副本无法识别彼此，不要开启此选项。
 
-第一次 GET/HEAD 的 `getOptions()` 会查一次整张配置表，同一进程后续 GET/HEAD 直接复用快照，包括后台和鉴权读取。私有配置仍只按原有调用规则返回。写请求和无 HTTP 上下文的任务不使用该缓存。通过 Options Model 成功写入后会清除当前进程的缓存，写请求内回读仍直接查库。
+第一次 GET/HEAD 的 `getOptions()` 会查一次整张配置表。同一进程的后续 GET/HEAD（含后台和鉴权读取）复用快照，没有过期时间。私有配置仍按原有调用规则返回，写请求和无 HTTP 上下文的任务仍直接查库。
 
-不要在多个 worker、多个副本或 Vercel 等多实例部署中启用此开关：实例之间无法同步失效，其他实例可能在 TTL 内使用旧的鉴权配置。直接用 SQL 修改配置也不会立即清除缓存。
+通过 Options Model 成功写入后，缓存会立即清除，下次读取再查库。绕过 Model 直接用 SQL 修改配置时，不会自动清除缓存，请重启服务使修改生效。
