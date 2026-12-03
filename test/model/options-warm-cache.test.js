@@ -11,12 +11,14 @@ const Loader = require('thinkjs/lib/loader');
 const app = new Application({ROOT_PATH: process.cwd(), asyncLocalStorage: true});
 new Loader(app.options).initPath();
 think.Model = class {
+  afterAdd() {}
   afterUpdate() {}
+  afterDelete() {}
 };
 const Options = require('../../src/model/options');
 
-test('public options reuse only allowlisted rows across anonymous HTTP requests', async t => {
-  const env = 'FIREKYLIN_PUBLIC_OPTIONS_CACHE_TTL';
+test('single-process cache reuses full reads without changing private views or write semantics', async t => {
+  const env = 'FIREKYLIN_OPTIONS_CACHE_TTL';
   const saved = process.env[env];
   t.after(() => {
     if (saved === undefined) delete process.env[env];
@@ -43,27 +45,27 @@ test('public options reuse only allowlisted rows across anonymous HTTP requests'
   };
   const databases = {site: open('First'), other: open('other site')};
   const setOption = (key, value) => databases.site.prepare('UPDATE fk_options SET value = ? WHERE "key" = ?').run(value, key);
-  let failPublic = false;
-  let reads = [];
+  let failRead = false;
+  let reads = 0;
+  let delayRead;
   const handle = () => {};
   const makeModel = (database = 'site') => {
     const model = new Options();
     model.config = {handle, database};
     model.tableName = 'fk_options';
     model.options = {};
-    model.select = async query => {
-      const [predicate, keys] = query?.where.key ?? [];
-      reads.push(predicate || 'all');
-      if (failPublic && predicate === 'IN') {
-        failPublic = false;
+    model.select = async () => {
+      reads++;
+      if (failRead) {
+        failRead = false;
         throw new Error('test database failure');
       }
-      const sql = parser.buildSelectSql({table: model.tableName, ...query});
-      const rows = databases[database].prepare(sql).all();
-      if (predicate === 'IN') assert.deepEqual(rows.map(row => row.key).sort(), ['navigation', 'title']);
-      if (predicate === 'NOT IN') {
-        assert.equal(keys.includes('jwt_secret'), false);
-        assert.equal(rows.some(row => row.key === 'jwt_secret'), true);
+      const rows = databases[database].prepare(parser.buildSelectSql({table: model.tableName})).all();
+      if (delayRead) {
+        const {started, release} = delayRead;
+        delayRead = undefined;
+        started();
+        await release;
       }
       return rows;
     };
@@ -72,13 +74,15 @@ test('public options reuse only allowlisted rows across anonymous HTTP requests'
 
   think.app.use(async ctx => {
     if (ctx.path === '/write') {
+      const model = makeModel();
+      const before = await model.getOptions(true);
       setOption('title', 'Saved');
-      await makeModel().afterUpdate();
-      ctx.body = {written: true};
+      setOption('jwt_secret', 'rotated-jwt');
+      await model.afterUpdate();
+      const after = await model.getOptions(true);
+      ctx.body = {before: before.title, after: after.title, jwt: after.jwt_secret};
       return;
     }
-    ctx.controller = ctx.path === '/api' ? 'api/comment' : 'index';
-    ctx.action = ctx.path === '/install' ? 'install' : 'index';
     const database = ctx.path === '/other' ? 'other' : 'site';
     try {
       const [site, privateOptions] = await Promise.all([
@@ -87,6 +91,9 @@ test('public options reuse only allowlisted rows across anonymous HTTP requests'
       ]);
       assert.equal(site.comment.smtpPass, undefined);
       assert.equal(privateOptions.comment.smtpPass, 'mail-secret');
+      assert.equal(site.jwt_secret, undefined);
+      site.comment.meta.push('temporary');
+      assert.deepEqual((await makeModel(database).getOptions()).comment.meta, ['nick', 'mail', 'link']);
       ctx.body = {title: site.title, jwt: privateOptions.jwt_secret};
     } catch (error) {
       ctx.status = 503;
@@ -101,47 +108,70 @@ test('public options reuse only allowlisted rows across anonymous HTTP requests'
     return response.json();
   };
   const checkReads = expected => {
-    assert.deepEqual(reads.sort(), expected.sort());
-    reads = [];
+    assert.equal(reads, expected);
+    reads = 0;
   };
 
   delete process.env[env];
   await read();
   await read();
-  checkReads(['all', 'all']);
+  checkReads(2);
 
   process.env[env] = '30';
   const [first, concurrent] = await Promise.all([read(), read()]);
   assert.deepEqual(first, concurrent);
   assert.equal(first.title, 'First');
-  checkReads(['IN', 'NOT IN', 'NOT IN']);
+  checkReads(1);
 
-  setOption('jwt_secret', 'rotated-jwt');
-  setOption('title', 'external edit');
-  assert.deepEqual(await read(), {title: 'First', jwt: 'rotated-jwt'});
-  checkReads(['NOT IN']);
-  assert.equal((await read('/?preview=1')).title, 'external edit');
-  assert.equal((await read('/', {headers: {cookie: 'thinkjs=signed-in'}})).title, 'external edit');
-  assert.equal((await read('/', {headers: {authorization: 'Bearer example'}})).title, 'external edit');
-  assert.equal((await read('/', {method: 'POST'})).title, 'external edit');
-  assert.equal((await read('/api')).title, 'external edit');
-  assert.equal((await read('/install')).title, 'external edit');
-  checkReads(['all', 'all', 'all', 'all', 'all', 'all', 'all']);
+  for (const [path, init] of [
+    ['/?preview=1'],
+    ['/admin', {headers: {cookie: 'thinkjs=signed-in'}}],
+    ['/api', {headers: {authorization: 'Bearer example'}}]
+  ]) {
+    assert.deepEqual(await read(path, init), {title: 'First', jwt: 'first-jwt'});
+  }
+  const head = await fetch(`http://127.0.0.1:${server.address().port}/`, {method: 'HEAD'});
+  assert.equal(head.status, 200);
+  checkReads(0);
 
-  now += 30_000;
-  assert.equal((await read()).title, 'external edit');
-  checkReads(['IN', 'NOT IN']);
-  await read('/write', {method: 'POST'});
-  assert.equal((await read()).title, 'Saved');
-  checkReads(['IN', 'NOT IN']);
+  assert.deepEqual(await read('/write', {method: 'POST'}), {before: 'First', after: 'Saved', jwt: 'rotated-jwt'});
+  checkReads(2);
+  assert.deepEqual(await read('/admin'), {title: 'Saved', jwt: 'rotated-jwt'});
+  checkReads(1);
 
   assert.equal((await read('/other')).title, 'other site');
   assert.equal((await read()).title, 'Saved');
-  checkReads(['IN', 'IN', 'NOT IN', 'NOT IN']);
+  checkReads(2);
 
-  now += 30_000;
-  failPublic = true;
-  assert.match((await read()).error, /test database failure/);
+  setOption('title', 'external edit');
   assert.equal((await read()).title, 'Saved');
-  checkReads(['IN', 'IN', 'NOT IN']);
+  checkReads(0);
+  now += 30_000;
+  failRead = true;
+  assert.match((await read()).error, /test database failure/);
+  assert.equal((await read()).title, 'external edit');
+  checkReads(2);
+
+  // A query already in flight must not populate the cache after a write.
+  now += 30_000;
+  const starting = Promise.withResolvers();
+  const finishing = Promise.withResolvers();
+  delayRead = {started: starting.resolve, release: finishing.promise};
+  const old = read();
+  await starting.promise;
+  try {
+    setOption('title', 'new snapshot');
+    await makeModel().afterAdd();
+    assert.equal((await read()).title, 'new snapshot');
+  } finally {
+    finishing.resolve();
+  }
+  assert.equal((await old).title, 'external edit');
+  assert.equal((await read()).title, 'new snapshot');
+  checkReads(2);
+
+  setOption('title', 'after delete');
+  await makeModel().afterDelete();
+  assert.equal((await read()).title, 'after delete');
+  checkReads(1);
 });
