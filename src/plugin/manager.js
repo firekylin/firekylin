@@ -217,9 +217,19 @@ class PluginManager {
         this.logger.error?.(`[plugin] Unable to inspect ${root}: ${error.message}`);
       }
     }
+    let readEnabled;
+    if (this.stateStore?.readStates) {
+      try {
+        readEnabled = await this.stateStore.readStates([...manifests.values()].map(manifest => manifest.id));
+      } catch (error) {
+        this.logger.error?.(`[plugin] Unable to batch read plugin states: ${error.message}`);
+      }
+    }
     for (const [pluginRoot, manifest] of manifests) {
       try {
-        const enabled = this.stateStore ? await this.stateStore.enabled(manifest.id) : true;
+        const enabled = readEnabled
+          ? readEnabled(manifest.id)
+          : this.stateStore ? await this.stateStore.enabled(manifest.id) : true;
         this.states.set(manifest.id, {enabled, version: manifest.version});
         if (!enabled) continue;
         this.loadManifest(pluginRoot);
@@ -227,7 +237,12 @@ class PluginManager {
         this.logger.error?.(`[plugin] Unable to load ${pluginRoot}: ${error.message}`);
       }
     }
-    for (const record of this.plugins.values()) await this.activate(record);
+    let locale;
+    const getStartupLocale = () => {
+      locale ||= Promise.resolve().then(() => this.getLocale());
+      return locale;
+    };
+    for (const record of this.plugins.values()) await this.activate(record, getStartupLocale);
     return this.plugins;
   }
 
@@ -321,10 +336,10 @@ class PluginManager {
     };
   }
 
-  async activate(record) {
+  async activate(record, getLocale = this.getLocale) {
     if (record.status === 'active') return;
     try {
-      record.locale = await this.getLocale();
+      record.locale = await getLocale.call(this);
       record.mediaGeneration = Symbol('plugin media activation');
       const ctx = this.context(record);
       await record.plugin.register(ctx);

@@ -23,6 +23,9 @@ class MemoryOptions extends Options {
 
   where({key}) {
     return {
+      field() {
+        return this;
+      },
       find: async() => this.rows.has(key) ? {key, value: this.rows.get(key)} : {},
       update: async({value}) => {
         if (!this.rows.has(key)) return 0;

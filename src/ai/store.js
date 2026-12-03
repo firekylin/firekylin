@@ -41,9 +41,11 @@ function credentialKey(owner, name) {
 }
 
 class AIStore {
-  constructor({getOptions, updateOptions, getCredentialValue, setCredentialValue, deleteCredentialValue,
+  constructor({getOptions, getOptionValues, updateOptions, getCredentialValue, setCredentialValue,
+    deleteCredentialValue,
     encryptionKey}) {
-    this.getOptions = getOptions;
+    this.readOptionValues = getOptionValues;
+    this.getOptionValues = getOptionValues || (() => getOptions(true));
     this.updateOptions = updateOptions;
     this.getCredentialValue = getCredentialValue;
     this.setCredentialValue = setCredentialValue;
@@ -52,14 +54,23 @@ class AIStore {
   }
 
   async secret() {
-    const options = await this.getOptions(true);
-    return this.encryptionKey || process.env.FIREKYLIN_AI_CREDENTIAL_KEY ||
-      options.jwt_secret || options.comment_jwt_secret;
+    const key = this.encryptionKey || process.env.FIREKYLIN_AI_CREDENTIAL_KEY;
+    if (key) return key;
+    const options = await this.getOptionValues(['jwt_secret', 'comment_jwt_secret']);
+    return options.jwt_secret || options.comment_jwt_secret;
   }
 
   async getCredential(owner, name) {
-    const value = await this.getCredentialValue(credentialKey(owner, name));
-    return value ? decrypt(JSON.parse(value), await this.secret()) : undefined;
+    const key = credentialKey(owner, name);
+    const secret = this.encryptionKey || process.env.FIREKYLIN_AI_CREDENTIAL_KEY;
+    if (!secret && this.readOptionValues) {
+      const values = await this.readOptionValues([key, 'jwt_secret', 'comment_jwt_secret']);
+      return values[key]
+        ? decrypt(JSON.parse(values[key]), values.jwt_secret || values.comment_jwt_secret)
+        : undefined;
+    }
+    const value = await this.getCredentialValue(key);
+    return value ? decrypt(JSON.parse(value), secret || await this.secret()) : undefined;
   }
 
   async hasCredential(owner, name) {
@@ -77,7 +88,7 @@ class AIStore {
   }
 
   async getFeatureModels() {
-    const options = await this.getOptions(true);
+    const options = await this.getOptionValues(['ai_content_models']);
     return parse(options.ai_content_models);
   }
 
@@ -86,7 +97,7 @@ class AIStore {
   }
 
   async getPreferences() {
-    const options = await this.getOptions(true);
+    const options = await this.getOptionValues([PREFERENCES_KEY]);
     return parse(options[PREFERENCES_KEY]);
   }
 
