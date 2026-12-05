@@ -237,12 +237,7 @@ class PluginManager {
         this.logger.error?.(`[plugin] Unable to load ${pluginRoot}: ${error.message}`);
       }
     }
-    let locale;
-    const getStartupLocale = () => {
-      locale ||= Promise.resolve().then(() => this.getLocale());
-      return locale;
-    };
-    for (const record of this.plugins.values()) await this.activate(record, getStartupLocale);
+    for (const record of this.plugins.values()) await this.activate(record);
     return this.plugins;
   }
 
@@ -336,10 +331,10 @@ class PluginManager {
     };
   }
 
-  async activate(record, getLocale = this.getLocale) {
+  async activate(record) {
     if (record.status === 'active') return;
     try {
-      record.locale = await getLocale.call(this);
+      record.locale = await this.getLocale();
       record.mediaGeneration = Symbol('plugin media activation');
       const ctx = this.context(record);
       await record.plugin.register(ctx);

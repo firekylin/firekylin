@@ -10,14 +10,13 @@ async function migrate({
   const files = fs.readdirSync(directory).filter(file => file.endsWith('.js')).sort();
   const migrations = files.map(file => ({file, key: `migration_${path.basename(file, '.js')}`}));
   const keys = ['site_url', ...migrations.map(({key}) => key)];
-  let rows;
+  let current;
   try {
-    rows = await options.where({key: ['IN', keys]}).field('key,value').select();
+    current = await options.getOptionValues(keys);
   } catch (error) {
     if (skipIfUninstalled && /no such table.*options|relation .*options.*does not exist|table .*options.*doesn't exist|ER_NO_SUCH_TABLE/i.test(error.message)) return;
     throw error;
   }
-  const current = Object.fromEntries(rows.map(({key, value}) => [key, value]));
   if (!current.site_url) {
     if (skipIfUninstalled) return;
     throw new Error('Site options must be initialized before migrations');

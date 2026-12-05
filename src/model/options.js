@@ -2,7 +2,7 @@ const localeSettings = require('../service/i18n-settings');
 const captcha = require('../service/captcha');
 const {CREDENTIAL_PREFIX} = require('../ai/store');
 
-const requestOptions = Symbol('requestOptions');
+const {readOptions, invalidateOptionsCache} = require('../service/options-cache');
 
 function isDuplicateKey(error) {
   return ['ER_DUP_ENTRY', '23505', 'SQLITE_CONSTRAINT', 'SQLITE_CONSTRAINT_PRIMARYKEY'].includes(error.code) ||
@@ -14,10 +14,32 @@ module.exports = class extends think.Model {
     return 'key';
   }
 
+  async getCachedOptionValues() {
+    return readOptions(this.config, async() => {
+      const rows = await this.select({field: 'key,value'});
+      return Object.fromEntries(rows.map(({key, value}) => [key, value]));
+    });
+  }
+
   async getOptionValues(keys) {
     if (!keys.length) return {};
-    const rows = await this.where({key: ['IN', keys]}).field('key,value').select();
-    return Object.fromEntries(rows.map(({key, value}) => [key, value]));
+    const values = await this.getCachedOptionValues();
+    return Object.fromEntries(keys.filter(key => Object.hasOwn(values, key)).map(key => [key, values[key]]));
+  }
+
+  async afterAdd(...args) {
+    await invalidateOptionsCache(this.config);
+    return super.afterAdd(...args);
+  }
+
+  async afterUpdate(...args) {
+    await invalidateOptionsCache(this.config);
+    return super.afterUpdate(...args);
+  }
+
+  async afterDelete(...args) {
+    await invalidateOptionsCache(this.config);
+    return super.afterDelete(...args);
   }
 
   async getPermalinkOptions() {
@@ -29,22 +51,7 @@ module.exports = class extends think.Model {
    * @return {} []
    */
   async getOptions(includePrivate = false) {
-    const ctx = think.app?.currentContext;
-    // Write requests may read their changes back in the same request.
-    const state = ctx && !ctx.res.writableEnded && (ctx.method === 'GET' || ctx.method === 'HEAD')
-      ? ctx.state
-      : null;
-    if (state && !state[requestOptions]) {
-      state[requestOptions] = this.select().catch(error => {
-        delete state[requestOptions];
-        throw error;
-      });
-    }
-    const data = await (state ? state[requestOptions] : this.select());
-    const ret = {};
-    data.forEach(item => {
-      ret[item.key] = item.value;
-    });
+    const ret = {...await this.getCachedOptionValues()};
     if (!includePrivate) {
       delete ret.jwt_secret;
       delete ret.comment_jwt_secret;
@@ -160,19 +167,21 @@ module.exports = class extends think.Model {
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
     }
-    const row = await this.where({key}).find();
-    return row.value;
+    return this.getCredentialValue(key);
   }
 
   async getCredentialValue(key) {
-    const row = await this.where({key}).field('key,value').find();
-    return row && row.key ? row.value : undefined;
+    const values = await this.getCachedOptionValues();
+    return Object.hasOwn(values, key) ? values[key] : undefined;
   }
 
   async setCredentialValue(key, value) {
     // Each credential has its own primary-key row, so writes for different plugins cannot overwrite each other.
     const updated = await this.where({key}).update({value});
-    if (Number(updated) > 0) return;
+    if (Number(updated) > 0) {
+      await this.getCachedOptionValues();
+      return;
+    }
     try {
       await this.add({key, value});
     } catch (error) {
@@ -180,9 +189,11 @@ module.exports = class extends think.Model {
       // Another worker inserted this key after our update attempt.
       await this.where({key}).update({value});
     }
+    await this.getCachedOptionValues();
   }
 
   async deleteCredentialValue(key) {
     await this.where({key}).delete();
+    await this.getCachedOptionValues();
   }
 };

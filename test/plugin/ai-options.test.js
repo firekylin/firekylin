@@ -4,16 +4,20 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {credentialKey} = require('../../src/ai/store');
 
-const originalThink = global.think;
 global.think = {
-  Model: class {},
+  Model: class {
+    afterAdd() {}
+    afterUpdate() {}
+    afterDelete() {}
+  },
   isEmpty: value => !value || Object.keys(value).length === 0,
   isString: value => typeof value === 'string'
 };
 
 const Options = require('../../src/model/options');
 
-global.think = originalThink;
+const {invalidateOptionsCache} = require('../../src/service/options-cache');
+test.beforeEach(() => invalidateOptionsCache());
 
 class MemoryOptions extends Options {
   constructor(rows) {
@@ -23,16 +27,17 @@ class MemoryOptions extends Options {
 
   where({key}) {
     return {
-      field() {
-        return this;
-      },
-      find: async() => this.rows.has(key) ? {key, value: this.rows.get(key)} : {},
       update: async({value}) => {
         if (!this.rows.has(key)) return 0;
         this.rows.set(key, value);
+        this.afterUpdate();
         return 1;
       },
-      delete: async() => this.rows.delete(key)
+      delete: async() => {
+        const result = this.rows.delete(key);
+        this.afterDelete();
+        return result;
+      }
     };
   }
 
@@ -41,6 +46,7 @@ class MemoryOptions extends Options {
     await new Promise(resolve => setImmediate(resolve));
     if (this.rows.has(key)) throw Object.assign(new Error('duplicate key'), {code: '23505'});
     this.rows.set(key, value);
+    this.afterAdd();
   }
 
   async select() {
@@ -60,16 +66,10 @@ test('separate option rows preserve concurrent credentials and hide them from pu
   ]);
   assert.equal(await first.getCredentialValue(firstKey), 'encrypted-one');
   assert.equal(await second.getCredentialValue(secondKey), 'encrypted-two');
-  global.think = {isEmpty: value => !value || Object.keys(value).length === 0,
-    isString: value => typeof value === 'string'};
-  try {
-    const publicOptions = await first.getOptions();
-    assert.equal(publicOptions[firstKey], undefined);
-    assert.equal(publicOptions[secondKey], undefined);
-    assert.equal(publicOptions.title, 'Example');
-  } finally {
-    global.think = originalThink;
-  }
+  const publicOptions = await first.getOptions();
+  assert.equal(publicOptions[firstKey], undefined);
+  assert.equal(publicOptions[secondKey], undefined);
+  assert.equal(publicOptions.title, 'Example');
   await first.deleteCredentialValue(firstKey);
   assert.equal(await first.getCredentialValue(firstKey), undefined);
   assert.equal(await second.getCredentialValue(secondKey), 'encrypted-two');
@@ -93,7 +93,7 @@ test('core option migration inserts once and never overwrites saved settings', a
     new MemoryOptions(rows).ensureOption(key, '{"slug":false}')
   ]);
   assert.deepEqual(results, ['{"slug":true}', '{"slug":true}']);
-  rows.set(key, '{"slug":false,"autocomplete":true}');
+  await new MemoryOptions(rows).setCredentialValue(key, '{"slug":false,"autocomplete":true}');
   assert.equal(await new MemoryOptions(rows).ensureOption(key, '{"slug":true}'),
     '{"slug":false,"autocomplete":true}');
 });

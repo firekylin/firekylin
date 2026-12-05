@@ -11,8 +11,17 @@ const app = new Application({ROOT_PATH: process.cwd(), asyncLocalStorage: true})
 new Loader(app.options).initPath();
 think.Model = class {};
 const OptionsModel = require('../../src/model/options');
+const {invalidateOptionsCache} = require('../../src/service/options-cache');
 
-test('getOptions shares one select per read request without sharing returned objects', async t => {
+const cache = new Map();
+think.cache = async(name, value) => {
+  if (value === null) return cache.delete(name);
+  if (typeof value !== 'function') return cache.set(name, value);
+  if (!cache.has(name)) cache.set(name, await value());
+  return cache.get(name);
+};
+
+test('getOptions shares one select across requests without sharing returned objects', async t => {
   let selects = 0;
   const model = () => {
     const options = new OptionsModel();
@@ -27,6 +36,7 @@ test('getOptions shares one select per read request without sharing returned obj
 
   think.app.use(async ctx => {
     if (ctx.path === '/retry') {
+      await invalidateOptionsCache();
       const broken = model();
       broken.select = async() => { throw new Error('temporary failure') };
       await assert.rejects(broken.getOptions(), /temporary failure/);
@@ -52,15 +62,15 @@ test('getOptions shares one select per read request without sharing returned obj
   };
 
   const responses = await Promise.all([read(), read()]);
-  assert.deepEqual(responses.map(response => response.titles[0]).sort(), ['1', '2']);
+  assert.deepEqual(responses.map(response => response.titles[0]).sort(), ['1', '1']);
   for (const {titles, meta, password, publicPassword} of responses) {
     assert.deepEqual(titles, Array(3).fill(titles[0]));
     assert.deepEqual(meta, ['nick']);
     assert.equal(password, 'secret');
     assert.equal(publicPassword, null);
   }
-  assert.deepEqual((await read('/retry')).titles, ['3', '3', '3']);
-  assert.deepEqual((await read('/', 'POST')).titles, ['4', '5', '6']);
-  assert.equal((await model().getOptions()).title, '7');
-  assert.equal((await model().getOptions()).title, '8');
+  assert.deepEqual((await read('/retry')).titles, ['2', '2', '2']);
+  assert.deepEqual((await read('/', 'POST')).titles, ['2', '2', '2']);
+  assert.equal((await model().getOptions()).title, '2');
+  assert.equal((await model().getOptions()).title, '2');
 });
