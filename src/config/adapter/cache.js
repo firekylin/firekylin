@@ -16,18 +16,17 @@ if (think.env === 'vercel') {
  * @type {Object}
  */
 const isVercel = think.env === 'vercel' || process.env.VERCEL === '1';
-const settings = context.config?.cache?.globalConfig || {};
-const {writeToken} = settings;
+const writeToken = context.config?.cache?.globalConfig?.writeToken;
 const derivedSecret = writeToken && createHash('sha256')
   .update('firekylin:global-config-cache:v1\0')
   .update(writeToken)
   .digest('hex');
 const globalConfig = {
   handle: require('../../cache/global-config'),
-  connection: settings.connection || process.env.GLOBAL_CONFIG || process.env.EDGE_CONFIG,
+  connection: process.env.GLOBAL_CONFIG || process.env.EDGE_CONFIG,
   token: writeToken,
-  teamId: settings.teamId,
-  secret: settings.encryptionKey || derivedSecret
+  teamId: process.env.VERCEL_TEAM_ID,
+  secret: process.env.FIREKYLIN_OPTIONS_CACHE_KEY || derivedSecret
 };
 const hasGlobalConfig = globalConfig.connection && globalConfig.token && globalConfig.secret?.length >= 16;
 
