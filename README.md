@@ -86,7 +86,9 @@ AI 服务商与模型配置示例；未填写密钥，未调用生成服务。
 
 支持本地、服务器和 Vercel 部署，可使用 SQLite、MySQL、TiDB 或 PostgreSQL。Vercel 需使用外部数据库，持久保存上传文件需配置对象存储。[查看部署指南](https://github.com/firekylin/firekylin/wiki/快速部署)。
 
-站点配置通过 ThinkJS 缓存，有效期为 60 秒，应用写入时会使对应快照失效。本地部署使用文件缓存，Vercel 部署使用实例内存缓存，无需额外配置。
+站点配置通过 ThinkJS 缓存，有效期为 60 秒，应用写入时会使对应快照失效。本地部署使用文件缓存，Vercel 部署默认使用实例内存缓存，无需额外配置。
+
+需要在 Vercel 实例之间共享缓存时，先在 Vercel 控制台连接 Global Config，再在服务端的 `firekylin.config.js` 中设置 `cache.globalConfig.writeToken`。请从未提交到版本库的私有配置读取令牌。读取连接串默认采用 Vercel 注入的 `GLOBAL_CONFIG` 或 `EDGE_CONFIG`，也可以通过 `cache.globalConfig.connection` 指定。团队资源需要明确指定团队时可设置 `teamId`。缓存加密密钥默认从写入令牌派生，也可以通过 `encryptionKey` 指定独立密钥（至少 16 字符）。
 
 主题和插件在本地安装后按提示启用或重启；GitHub 管理模式通过 PR 合并和重新部署生效。
 
