@@ -1,4 +1,5 @@
 const os = require('os');
+const {createHash} = require('node:crypto');
 const path = require('path');
 const fileCache = require('think-cache-file');
 const {getContext} = require('../../../lib/project-context');
@@ -14,12 +15,17 @@ if (think.env === 'vercel') {
  * @type {Object}
  */
 const isVercel = think.env === 'vercel' || process.env.VERCEL === '1';
+const writeToken = process.env.FIREKYLIN_GLOBAL_CONFIG_WRITE_TOKEN;
+const derivedSecret = writeToken && createHash('sha256')
+  .update('firekylin:global-config-cache:v1\0')
+  .update(writeToken)
+  .digest('hex');
 const globalConfig = {
   handle: require('../../cache/global-config'),
   connection: process.env.GLOBAL_CONFIG || process.env.EDGE_CONFIG,
-  token: process.env.FIREKYLIN_GLOBAL_CONFIG_WRITE_TOKEN,
+  token: writeToken,
   teamId: process.env.VERCEL_TEAM_ID,
-  secret: process.env.FIREKYLIN_OPTIONS_CACHE_KEY
+  secret: process.env.FIREKYLIN_OPTIONS_CACHE_KEY || derivedSecret
 };
 const hasGlobalConfig = globalConfig.connection && globalConfig.token && globalConfig.secret?.length >= 16;
 
