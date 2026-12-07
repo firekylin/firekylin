@@ -3,7 +3,7 @@
 const path = require('node:path');
 
 // Persist the stored file metadata supplied by the unified upload service.
-async function createAttachment({url, file, storage, userId}, {getModel, now, uuid}) {
+async function createAttachment({url, file, storage, userId, remoteObject}, {getModel, now, uuid}) {
   const timestamp = now();
   const name = file.name || path.basename(url);
   return getModel().addPost({
@@ -26,6 +26,7 @@ async function createAttachment({url, file, storage, userId}, {getModel, now, uu
       size: Number(file.size) || 0,
       mime: file.type || 'application/octet-stream',
       storage,
+      ...(remoteObject && {remoteObject}),
       ...(file.aiGenerated === true ? {aiGenerated: true} : {})
     }})
   });

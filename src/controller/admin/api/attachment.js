@@ -3,17 +3,26 @@ const path = require('path');
 const Base = require('./base');
 const {mediaKind} = require('../../../service/media-kind');
 const {loadReferences} = require('../../../service/media-references');
+const {removeRemoteMedia, shareRemoteObject} = require('../../../service/media-upload');
 
 const unlink = think.promisify(fs.unlink, fs);
 
-function parseAttachment(row) {
-  let options = row.options || {};
+function getAttachment(options) {
   if (typeof options === 'string') {
-    try { options = JSON.parse(options) || {} } catch { options = {} }
+    try {
+      options = JSON.parse(options);
+    } catch {
+      return {};
+    }
   }
+  return options?.attachment || {};
+}
+
+function parseAttachment(row) {
+  const attachment = getAttachment(row.options);
   return Object.assign({}, row, {
-    attachment: options.attachment || {},
-    mediaKind: mediaKind(options.attachment),
+    attachment,
+    mediaKind: mediaKind(attachment),
     url: `/attachment/${encodeURIComponent(row.pathname)}.html`
   });
 }
@@ -79,9 +88,29 @@ module.exports = class extends Base {
     await this.addReferences([parsed]);
     if (parsed.references.length) return this.fail('该资源仍有关联内容，请先移除内容中的引用。');
     const attachment = parsed.attachment;
-    await this.removeLocalFile(attachment);
+    if (attachment.storage === 'local') {
+      await this.removeLocalFile(attachment);
+    } else if (!await this.isRemoteObjectShared(item.id, attachment)) {
+      const {upload: config} = await this.model('options').getOptions();
+      try {
+        await removeRemoteMedia({attachment, config});
+      } catch (error) {
+        if (error.code === 'MEDIA_STORAGE_MISMATCH') {
+          return this.fail('无法确认该资源的原存储位置，请检查上传设置。');
+        }
+        return this.fail('远程文件删除失败，请检查存储权限后重试。');
+      }
+    }
     const rows = await this.model('post').where({id: item.id, type: firekylin.POST_ATTACHMENT}).delete();
     return this.success({affectedRows: rows});
+  }
+
+  async isRemoteObjectShared(id, attachment) {
+    const others = await this.model('post').setRelation(false)
+      .where({id: ['!=', id], type: firekylin.POST_ATTACHMENT})
+      .field('options')
+      .select();
+    return others.some(row => shareRemoteObject(attachment, getAttachment(row.options)));
   }
 
   async removeLocalFile(attachment) {

@@ -61,17 +61,28 @@ module.exports = class extends Base {
   }
 
   // 导入方法
-  async uploadMethod(filename, config) {
+  async uploadMethod(filename, config, onStored) {
     const token = this.makeUploadToken(config);
-    const result = await this.uploadToQiniu(token, filename);
+    const {key} = await this.uploadToQiniu(token, filename);
+    onStored?.(key);
+    return `${this.getRemoteBaseUrl(config)}/${key}`;
+  }
 
-    const origin = this.getAbsOrigin(config.origin);
-    const compeletePath = `${origin}/${result.key}`;
-    return compeletePath;
+  getRemoteBaseUrl({origin}) {
+    return this.getAbsOrigin(origin);
+  }
+
+  async remove(key, {bucket, accessKey, secretKey}) {
+    const mac = new qiniu.auth.digest.Mac(accessKey, secretKey);
+    const manager = new qiniu.rs.BucketManager(mac, QINIU_CONF);
+    const response = await manager.delete(bucket, key);
+    if (!response.ok() && response.resp.statusCode !== 612) {
+      throw new Error(`Qiniu delete failed (${response.resp.statusCode})`);
+    }
   }
 
   // 执行方法
-  async run(file, config) {
-    return await this.upload(file, config);
+  async run(file, config, onStored) {
+    return this.uploadMethod(file, config, onStored);
   }
 };
