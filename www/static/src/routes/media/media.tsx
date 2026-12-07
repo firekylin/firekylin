@@ -10,6 +10,7 @@ import {
     InboxOutlined,
 } from '@ant-design/icons';
 import BreadCrumb from '../../components/breadcrumb';
+import type { IResult } from '../../models/http.model';
 import { http } from '../../utils/http';
 import './media.less';
 
@@ -37,6 +38,20 @@ function formatSize(value: number) {
     const unit = value >= 1024 ** 3 ? 'GB' : value >= 1024 ** 2 ? 'MB' : value >= 1024 ? 'KB' : 'B';
     const divisor = {GB: 1024 ** 3, MB: 1024 ** 2, KB: 1024, B: 1}[unit];
     return `${Number((value / divisor).toFixed(2))} ${unit}`;
+}
+
+async function deleteAttachment(id: number) {
+    const {data} = await axios.post<IResult<unknown>>(`/admin/api/attachment/${id}?method=delete`);
+    if (data.errno !== 0) {
+        throw new Error(data.errmsg || '删除失败');
+    }
+}
+
+function deletionFailure(error: unknown) {
+    if (axios.isAxiosError<IResult<unknown>>(error) && error.response?.data?.errmsg) {
+        return i18n.t(error.response.data.errmsg);
+    }
+    return i18n.t((error instanceof Error && error.message) || '删除失败');
 }
 
 export default function Media(props: any) {
@@ -101,19 +116,17 @@ export default function Media(props: any) {
     legacy.remove = function remove(item: Attachment) {
         Modal.confirm({
             title: i18n.t("确定删除“{{value0}}”？", {value0: item.title}),
-            content:
-                item.attachment.storage === 'local'
-                    ? i18n.t("附件记录和本地文件都会被删除，此操作无法撤销。")
-                    : i18n.t("附件记录会被删除；远程存储中的文件需在存储服务中另行删除。"),
-            onOk: () =>
-                http
-                    .post(`/admin/api/attachment/${item.id}?method=delete`)
-                    .subscribe((res) => {
-                        if (res.errno === 0) {
-                            message.success(i18n.t("删除成功"));
-                            legacy.load();
-                        }
-                    }),
+            content: i18n.t("将永久删除附件记录及对应文件。共用的远程文件会保留到最后一条附件记录被删除。"),
+            onOk: async () => {
+                try {
+                    await deleteAttachment(item.id);
+                } catch (error) {
+                    message.error(deletionFailure(error));
+                    return;
+                }
+                message.success(i18n.t("删除成功"));
+                legacy.load();
+            },
         });
     };
     legacy.render = function render() {
@@ -126,24 +139,26 @@ export default function Media(props: any) {
                             legacy.setState({unlinked: event.target.checked, page: 1}, () => legacy.load(1));
                         }}>只看未关联资源</Checkbox>
                         <Button disabled={!selectedIds.length} danger onClick={() => Modal.confirm({
-                            title: `删除选中的 ${selectedIds.length} 个未关联资源？`,
-                            content: '本地文件会删除；远程存储文件仍需在存储服务中清理。删除时会重新检查内容关联。',
-                            onOk: async() => {
+                            title: i18n.t("删除选中的 {{count}} 个未关联资源？", {count: selectedIds.length}),
+                            content: i18n.t("将永久删除附件记录及对应文件。共用的远程文件会保留到最后一条附件记录被删除。删除前会重新检查内容引用。"),
+                            onOk: async () => {
                                 let removed = 0;
                                 try {
                                     for (const id of selectedIds) {
-                                        const response = await axios.post(`/admin/api/attachment/${id}?method=delete`);
-                                        if (response.data.errno !== 0) throw new Error(response.data.errmsg || '删除失败');
+                                        await deleteAttachment(id);
                                         removed++;
                                     }
-                                    message.success(`已删除 ${removed} 个资源`);
-                                } catch (error: any) {
-                                    message.error(`已删除 ${removed} 个资源，后续删除停止：${error.message}`);
+                                    message.success(i18n.t("已删除 {{count}} 个资源", {count: removed}));
+                                } catch (error) {
+                                    message.error(i18n.t("已删除 {{count}} 个资源。后续删除已停止。{{reason}}", {
+                                        count: removed,
+                                        reason: deletionFailure(error),
+                                    }));
                                 } finally {
                                     legacy.load();
                                 }
                             }
-                        })}>批量删除{selectedIds.length ? `（${selectedIds.length}）` : ''}</Button>
+                        })}>{i18n.t("批量删除")}{selectedIds.length ? `（${selectedIds.length}）` : ''}</Button>
 
                         <Select aria-label="资源类型" value={state.kind} style={{width: 130}}
                             options={[{value: '', label: '全部类型'}, ...Object.entries(kindLabels).map(([value, label]) => ({value, label}))]}

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {uploadMedia} = require('../../src/service/media-upload');
+const {uploadMedia, removeRemoteMedia, shareRemoteObject} = require('../../src/service/media-upload');
 
 const file = {path: '/tmp/voice.ogg', name: 'voice.ogg', type: 'audio/ogg', size: 100};
 
@@ -58,4 +58,79 @@ test('upload failure does not register; registration failure preserves URL and n
   dependencies.getUploader = () => ({run: async() => { throw new Error('provider unavailable'); }});
   await assert.rejects(uploadMedia(input, dependencies), /provider unavailable/);
   assert.equal(registrations, 1);
+});
+
+test('deletes a new remote upload by its stored key and rejects a changed bucket', async() => {
+  const config = {type: 'r2', bucket: 'original', accountId: 'account', prefix: 'old-prefix'};
+  const key = 'old-prefix/20261207/voice #1.ogg';
+  const deleted = [];
+  let attachment;
+  const getUploader = service => {
+    assert.equal(service, 'files-sdk');
+    return {
+      async run(filename, options, onStored) {
+        onStored(key);
+        return 'https://cdn.example.test/old-prefix/20261207/voice%20%231.ogg';
+      },
+      getAdapterOptions: options => options,
+      async remove(storedKey) {
+        deleted.push(storedKey);
+      }
+    };
+  };
+  await uploadMedia({file, config, userId: 8}, {
+    getUploader,
+    async createAttachment(value) {
+      attachment = value;
+      return {id: 1};
+    }
+  });
+  assert.equal(attachment.remoteObject.key, key);
+  await assert.rejects(removeRemoteMedia({attachment, config: {...config, bucket: 'different'}}, getUploader), {
+    code: 'MEDIA_STORAGE_MISMATCH'
+  });
+  assert.deepEqual(deleted, []);
+  const updated = {...config, prefix: 'new-prefix', origin: 'https://new-cdn.example.test', accessKeySecret: 'rotated'};
+  await removeRemoteMedia({attachment, config: updated}, getUploader);
+  assert.deepEqual(deleted, [key]);
+});
+
+test('identifies existing remote objects from the configured URL base and exact path', async() => {
+  const s3 = 'https://cdn.example.test/files';
+  const qiniu = '//legacy.example.test/cdn/';
+  const deleted = [];
+  const getUploader = service => ({
+    getRemoteBaseUrl: async() => service === 'qiniu' ? qiniu : s3,
+    async remove(key) {
+      deleted.push(key);
+    }
+  });
+  const storage = 's3';
+  const config = {type: storage};
+  await removeRemoteMedia({attachment: {storage, url: s3 + '/v1/%2520%20x.png?signature=old'}, config}, getUploader);
+  await removeRemoteMedia({
+    attachment: {storage: 'qiniu', url: 'https:' + qiniu + '/v1/%20x.png'},
+    config: {type: 'qiniu'}
+  }, getUploader);
+  for (const url of [
+    'https://other.example.test/files/x.png',
+    'https://cdn.example.test/files-old/x.png',
+    s3 + '/v1%2Fx.png'
+  ]) {
+    await assert.rejects(removeRemoteMedia({attachment: {storage, url}, config}, getUploader), {
+      code: 'MEDIA_STORAGE_MISMATCH'
+    });
+  }
+  assert.deepEqual(deleted, ['v1/%20 x.png', 'v1/%20x.png']);
+});
+
+test('recognizes shared remote objects even when a URL has a different signature', () => {
+  const storage = 's3';
+  const url = 'https://cdn.example.test/old-prefix/voice.ogg';
+  assert.equal(shareRemoteObject({storage, url}, {storage, url: url + '?signature=new'}), true);
+  const remoteObject = {key: 'old-prefix/voice.ogg', target: 'original'};
+  assert.equal(shareRemoteObject({storage, remoteObject}, {storage, remoteObject}), true);
+  assert.equal(shareRemoteObject({storage, remoteObject}, {
+    storage, remoteObject: {...remoteObject, target: 'other'}
+  }), false);
 });

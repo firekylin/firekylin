@@ -8,6 +8,25 @@ function clean(value) {
   return typeof value === 'string' ? value.trim() : value;
 }
 
+function getVercelBaseUrl(config, originalUrl) {
+  const envStoreId = clean(process.env.BLOB_STORE_ID)?.replace(/^store_/, '');
+  // Blob may fall back to the environment token when the OIDC token is unavailable.
+  const token = clean(config.token) || clean(process.env.BLOB_READ_WRITE_TOKEN);
+  const tokenStoreId = /^vercel_blob_rw_([A-Za-z0-9]{8,})(?:_|$)/.exec(token)?.[1];
+  if ((token && !tokenStoreId) || (envStoreId && tokenStoreId && envStoreId !== tokenStoreId)) {
+    throw new Error('UPLOAD_STORAGE_TARGET_MISMATCH');
+  }
+  const storeId = tokenStoreId || envStoreId;
+  if (!/^[A-Za-z0-9]{8,}$/.test(storeId || '')) {
+    throw new Error('UPLOAD_STORAGE_TARGET_MISMATCH');
+  }
+  const base = new URL(`https://${storeId}.public.blob.vercel-storage.com/`);
+  if (originalUrl && new URL(originalUrl).origin !== base.origin) {
+    throw new Error('UPLOAD_STORAGE_TARGET_MISMATCH');
+  }
+  return base.href;
+}
+
 module.exports = class extends Base {
   async createFiles(config) {
     const {Files, providers} = await filesSdkModule;
@@ -91,7 +110,40 @@ module.exports = class extends Base {
     return `${this.formatNow()}/${name.replace(/[\\/]/g, '')}`;
   }
 
-  async run(filename, config) {
+  async getRemoteBaseUrl(config, originalUrl) {
+    if (config.type === 'vercel') {
+      return getVercelBaseUrl(config, originalUrl);
+    }
+    const files = await this.createFiles({...config, prefix: undefined});
+    const probeKey = 'firekylin-storage-url-probe';
+    const url = new URL(await files.url(probeKey));
+    if (!url.pathname.endsWith(`/${probeKey}`)) {
+      throw new Error('UPLOAD_STORAGE_URL_NOT_SUPPORTED');
+    }
+    url.pathname = url.pathname.slice(0, -probeKey.length);
+    url.search = '';
+    url.hash = '';
+    return url.href;
+  }
+
+  async remove(key, config) {
+    if (config.type === 'vercel') {
+      getVercelBaseUrl(config);
+    }
+    const files = await this.createFiles({...config, prefix: undefined});
+    try {
+      await files.delete(key);
+    } catch (error) {
+      const cause = error.cause;
+      const missingObject = cause?.name === 'NoSuchKey' || cause?.Code === 'NoSuchKey' ||
+        cause?.constructor?.name === 'BlobNotFoundError';
+      if (error.code !== 'NotFound' || !missingObject) {
+        throw error;
+      }
+    }
+  }
+
+  async run(filename, config, onStored) {
     const files = await this.createFiles(config);
     const key = this.getKey(filename, config);
     const body = await fs.promises.readFile(filename);
@@ -100,6 +152,9 @@ module.exports = class extends Base {
     });
     if (config.type === 'local') {
       await fs.promises.unlink(filename).catch(() => {});
+    }
+    if (onStored) {
+      onStored(files.prefix ? `${files.prefix}/${key}` : key);
     }
     return files.url(key);
   }
