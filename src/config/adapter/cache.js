@@ -3,6 +3,8 @@ const {createHash} = require('node:crypto');
 const path = require('path');
 const fileCache = require('think-cache-file');
 const {getContext} = require('../../../lib/project-context');
+const GlobalConfigCache = require('../../cache/global-config');
+const MemoryCache = require('../../cache/memory');
 
 const context = getContext();
 let ROOT_PATH = context.runtimePath;
@@ -22,7 +24,7 @@ const derivedSecret = writeToken && createHash('sha256')
   .update(writeToken)
   .digest('hex');
 const globalConfig = {
-  handle: require('../../cache/global-config'),
+  handle: GlobalConfigCache,
   connection: process.env.GLOBAL_CONFIG || process.env.EDGE_CONFIG,
   token: writeToken,
   teamId: process.env.VERCEL_TEAM_ID,
@@ -35,7 +37,7 @@ module.exports = {
   common: {
     timeout: 24 * 60 * 60 * 1000 // millisecond
   },
-  memory: {handle: require('../../cache/memory')},
+  memory: {handle: MemoryCache},
   globalConfig,
   file: {
     handle: fileCache,

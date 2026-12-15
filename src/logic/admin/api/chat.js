@@ -1,1 +1,3 @@
-module.exports = class extends require('./base') {};
+const Base = require('./base');
+
+module.exports = class extends Base {};

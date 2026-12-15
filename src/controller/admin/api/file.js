@@ -4,6 +4,7 @@ const path = require('path');
 const { parse } = require('url');
 const onFinish = require('on-finished');
 const Base = require('./base');
+const {uploadMedia} = require('../../../service/media-upload');
 
 const INTERNAL_AREAS = [
   ['10.0.0.0', '10.255.255.255'],
@@ -108,7 +109,7 @@ module.exports = class extends Base {
    */
   async serviceUpload(service, file, config) {
     try {
-      const {url: result, id} = await require('../../../service/media-upload').uploadMedia({
+      const {url: result, id} = await uploadMedia({
         file: {...config.file, path: file, aiGenerated: this.post('aiGenerated') === '1'},
         config: {...config, type: service}, userId: this.userInfo.id
       });

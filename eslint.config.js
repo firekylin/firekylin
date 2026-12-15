@@ -83,6 +83,20 @@ module.exports = defineConfig([
         },
     },
     {
+        files: ['src/**/*.js'],
+        rules: {
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector:
+                        ':matches(:function, ClassDeclaration, ClassExpression, ObjectExpression, IfStatement) ' +
+                        'CallExpression[callee.name="require"][arguments.0.type="Literal"]',
+                    message: 'Declare static CommonJS dependencies at the top of the module.',
+                },
+            ],
+        },
+    },
+    {
         files: ['www/static/src/**/*.{ts,tsx}'],
         plugins: {
             'react-hooks': reactHooks,

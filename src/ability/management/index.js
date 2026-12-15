@@ -2,6 +2,7 @@
 
 const PostCommandService = require('../../service/post-command');
 const {createPostReadAbilities} = require('../posts');
+const {renderMarkdown: renderComment} = require('../../service/comment-markdown');
 const CommentModerationService = require('../../service/comment-moderation');
 const permalink = require('../../service/permalink');
 
@@ -30,11 +31,6 @@ function keys(input, allowed) {
 function actor(context) {
   if (!context || !context.principal) throw new Error('Authenticated principal required');
   return context.principal;
-}
-async function renderComment(value) {
-  // The comment service extends think.Service, so load its standalone renderer lazily
-  // after ThinkJS has initialized the global runtime.
-  return require('../../service/comment').renderMarkdown(value);
 }
 
 function registerManagementAbilities(registry, {getModel, now, getCommentService}) {

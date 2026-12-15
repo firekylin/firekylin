@@ -1,6 +1,8 @@
 'use strict';
 /* eslint-disable max-len */
 
+const crypto = require('crypto');
+
 const CURRENT_VERSION = 3;
 
 function statements(type) {
@@ -24,7 +26,6 @@ async function migrate(context) {
   if (version < 2) await migrateV2(context);
   if (version < 3) await migrateV3(context);
   // Keep existing comment login tokens valid during the key rename.
-  const crypto = require('crypto');
   const secret = current.jwt_secret || current.comment_jwt_secret ||
     crypto.randomBytes(32).toString('hex');
   if (!current.jwt_secret) {

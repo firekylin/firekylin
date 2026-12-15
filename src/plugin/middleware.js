@@ -1,6 +1,8 @@
 'use strict';
 
 const adminAuth = require('../service/admin-auth');
+const auditContext = require('../service/ai-audit-context');
+const renderTheme = require('./theme-render');
 
 function adminResponse(data) {
   return {errno: 0, errmsg: '', data};
@@ -32,7 +34,6 @@ async function handleAdminExtension(manager, ctx) {
     if (!token || token !== adminAuth.csrfToken(ctx)) return ctx.throw(403, 'CSRF validation failed');
   }
   const [, pluginId, resource, resourceId] = match.map(value => value && decodeURIComponent(value));
-  const auditContext = require('../service/ai-audit-context');
   const context = {ctx, user, pluginId};
   // Resource names come from registered routes, not the caller identity.
   const provider = (manager.aiProviders?.list() || []).find(item =>
@@ -84,7 +85,7 @@ module.exports = function pluginRoutes() {
     const result = await route.handler({
       ctx, params, query: ctx.query, body: requestBody(ctx), plugin: route.pluginId,
       ...(route.scope === 'site' ? {
-        renderTheme: (name, data) => require('./theme-render')(ctx, route.pluginId, name, data)
+        renderTheme: (name, data) => renderTheme(ctx, route.pluginId, name, data)
       } : {})
     });
     if (typeof result !== 'undefined') ctx.body = result;

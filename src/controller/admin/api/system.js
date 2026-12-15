@@ -3,6 +3,10 @@ const path = require('path');
 const semver = require('semver');
 const pack = require('../../../../package.json');
 const Base = require('./base');
+const adminAuth = require('../../../service/admin-auth');
+const {ExtensionGitHub} = require('../../../service/extension-github');
+const {GitHubExtensionDispatch} = require('../../../service/github-extension-dispatch');
+const {CoreUpdater} = require('../../../service/core-updater');
 
 async function fetchWithTimeout(url) {
   const response = await fetch(url, {signal: AbortSignal.timeout(1000)});
@@ -57,8 +61,9 @@ module.exports = class extends Base {
   }
 
   async updateAction() {
-    if (Number(this.userInfo?.type) !== 1) return this.fail('USER_NO_PERMISSION');
-    const adminAuth = require('../../../service/admin-auth');
+    if (Number(this.userInfo?.type) !== global.firekylin.USER_ADMIN) {
+      return this.fail('USER_NO_PERMISSION');
+    }
     if (this.ctx.method !== 'POST' || !this.ctx.get('X-CSRF-Token') ||
         this.ctx.get('X-CSRF-Token') !== adminAuth.csrfToken(this.ctx)) {
       return this.ctx.throw(403, 'CSRF validation failed');
@@ -68,14 +73,11 @@ module.exports = class extends Base {
       const release = await response.json();
       const version = release.version;
       if (!semver.valid(version) || !semver.gt(version, pack.version)) throw new Error('VERSION_NOT_NEWER');
-      const {ExtensionGitHub} = require('../../../service/extension-github');
       const connection = await new ExtensionGitHub(this.modelInstance).connection();
       if (connection) {
-        const {GitHubExtensionDispatch} = require('../../../service/github-extension-dispatch');
         const result = await new GitHubExtensionDispatch({connection}).dispatch({operation: 'core.update', version});
         return this.success(result);
       }
-      const {CoreUpdater} = require('../../../service/core-updater');
       const projectPath = process.env.FIREKYLIN_PROJECT_PATH || think.ROOT_PATH;
       const manifest = JSON.parse(await fs.promises.readFile(path.join(projectPath, 'package.json'), 'utf8'));
       if (!manifest.dependencies?.firekylin) throw new Error('源码安装请使用手动更新');

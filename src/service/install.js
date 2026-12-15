@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const semver = require('semver');
+const {migrate} = require('./migration-runner');
 
 const startPost = `
 这是程序自动发布的文章。如果您看到这篇文章，表示您的 Blog 已经安装成功！
@@ -289,7 +290,7 @@ exports.default = ${JSON.stringify(data, undefined, 4)}
 
   async saveSiteInfo({title, site_url, username, password, email}) {
     await this.insertData(title, site_url);
-    await require('./migration-runner').migrate({skipIfUninstalled: false, runtime: {
+    await migrate({skipIfUninstalled: false, runtime: {
       model: name => this.getModel(name),
       config: () => ({type: this.type, [this.type]: this.dbConfig}),
       logger: think.logger

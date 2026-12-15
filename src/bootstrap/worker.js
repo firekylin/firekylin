@@ -21,6 +21,9 @@ const {installPlugin} = require('../service/plugin-live-install');
 const {AIStore} = require('../ai/store');
 const {Audit} = require('../service/ai-audit');
 const {createPluginMediaApi} = require('../service/plugin-media');
+const {SETTINGS_KEY, decode} = require('../service/i18n-settings');
+const {createAttachment} = require('../service/media-attachment');
+const {migrate} = require('../service/migration-runner');
 
 const existingPluginManager = global.firekylin && global.firekylin.plugins instanceof PluginManager
   ? global.firekylin.plugins
@@ -111,10 +114,7 @@ const pluginManager = existingPluginManager || new PluginManager({
   logger: console,
   packageApi,
   mediaApi,
-  getLocale: async() => {
-    const {SETTINGS_KEY, decode} = require('../service/i18n-settings');
-    return decode(await think.model('options').getCredentialValue(SETTINGS_KEY));
-  },
+  getLocale: async() => decode(await think.model('options').getCredentialValue(SETTINGS_KEY)),
   stateStore: new PluginStateStore({
     getOptionValues: keys => think.model('options').getOptionValues(keys),
     getCredentialValue: key => think.model('options').getCredentialValue(key),
@@ -144,7 +144,7 @@ registerManagementAbilities(pluginManager.abilities, {
 registerMediaAbilities(pluginManager.abilities, {
   getUploadConfig: async() => (await think.model('options').getOptions()).upload,
   getUploader: type => think.service('upload/' + type),
-  createAttachment: input => require('../service/media-attachment').createAttachment(input, {
+  createAttachment: input => createAttachment(input, {
     getModel: () => think.model('post'),
     now: () => think.datetime(),
     uuid: () => think.uuid(20)
@@ -171,11 +171,9 @@ firekylin.setInstalled = () => {
 };
 
 firekylin.require = name => {
-  const pkgName = path.join(think.ROOT_PATH, 'package.json');
   const reg = new RegExp(`firekylin-${name}-\\w+$`, 'i');
   try {
-    const {dependencies} = require(pkgName);
-    for (const depName in dependencies) {
+    for (const depName in pack.dependencies) {
       if (!reg.test(depName)) {
         continue;
       }
@@ -189,5 +187,5 @@ firekylin.require = name => {
 const migrationKey = Symbol.for('firekylin.schemaMigrations');
 if (projectContext.config?.migrations !== 'external' && !global[migrationKey]) {
   global[migrationKey] = true;
-  think.beforeStartServer(() => require('../service/migration-runner').migrate());
+  think.beforeStartServer(() => migrate());
 }
