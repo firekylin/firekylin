@@ -52,12 +52,13 @@ module.exports = class extends Base {
     ]);
     const userIds = [...new Set(data.map(item => item.user_id).filter(Boolean))];
     const postIds = [...new Set(data.map(item => Number(item.post_id)).filter(Boolean))];
-    const [users, posts] = await Promise.all([
+    const [users, posts, renderComment] = await Promise.all([
       userIds.length ? this.model('user').where({id: ['IN', userIds]}).field('id,name,display_name,email,url,avatar')
         .select() : [],
       postIds.length ? this.model('post').where({id: ['IN', postIds]})
         .field('id,title,pathname,type,create_time,user_id')
-        .select() : []
+        .select() : [],
+      data.length ? require('../../../service/comment').createCommentRenderer() : null
     ]);
     const userMap = new Map(users.map(user => [String(user.id), user]));
     const postMap = new Map(posts.map(post => [Number(post.id), post]));
@@ -66,8 +67,15 @@ module.exports = class extends Base {
       const email = user.email || item.mail || '';
       const post = postMap.get(Number(item.post_id));
       const postUrl = post ? permalink.generate(post.type, post, this.authOptions) : item.url;
+      let commentHtml = null;
+      try {
+        commentHtml = renderComment(item.comment || '');
+      } catch {
+        think.logger.warn(`Could not render comment ${item.id} for moderation`);
+      }
       return {
         ...item,
+        comment_html: commentHtml,
         can_moderate: Number(this.userInfo.type) === global.firekylin.USER_ADMIN ||
           (Number(this.userInfo.type) === global.firekylin.USER_EDITOR && post &&
             String(post.user_id) === String(this.userInfo.id)),

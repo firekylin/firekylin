@@ -118,21 +118,20 @@ function safeMarkdownUrl(value, image = false) {
   return image ? ['http', 'https'].includes(scheme[1]) : ['http', 'https', 'mailto'].includes(scheme[1]);
 }
 
-async function renderMarkdown(value) {
+async function createCommentRenderer() {
   const {markdown, sanitize} = await createCommentMarkdown();
   markdown.validateLink = () => true;
-  let unsafeLinkDepth = 0;
   markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const href = tokens[idx].attrGet('href');
     if (!safeMarkdownUrl(href)) {
-      unsafeLinkDepth++;
+      env.unsafeLinkDepth++;
       return '';
     }
     return self.renderToken(tokens, idx, options);
   };
-  markdown.renderer.rules.link_close = () => {
-    if (!unsafeLinkDepth) return '</a>';
-    unsafeLinkDepth--;
+  markdown.renderer.rules.link_close = (tokens, idx, options, env) => {
+    if (!env.unsafeLinkDepth) return '</a>';
+    env.unsafeLinkDepth--;
     return '';
   };
   const renderImage = markdown.renderer.rules.image;
@@ -141,7 +140,12 @@ async function renderMarkdown(value) {
     if (!safeMarkdownUrl(token.attrGet('src'), true)) return markdown.utils.escapeHtml(token.content);
     return renderImage(tokens, idx, options, env, self);
   };
-  return sanitize(markdown.render(String(value)));
+  return value => sanitize(markdown.render(String(value), {unsafeLinkDepth: 0}));
+}
+
+async function renderMarkdown(value) {
+  const render = await createCommentRenderer();
+  return render(value);
 }
 
 function explicitCommentQuery(url) {
@@ -456,6 +460,7 @@ module.exports = class extends think.Service {
   }
 };
 
+module.exports.createCommentRenderer = createCommentRenderer;
 module.exports.renderMarkdown = renderMarkdown;
 module.exports.pathnameFromUrl = pathnameFromUrl;
 module.exports.resolveCommentPostId = resolveCommentPostId;

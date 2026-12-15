@@ -149,8 +149,8 @@ export default function Comment(props: any) {
             },
             {
                 title: i18n.t("内容"),
-                dataIndex: 'comment',
-                render: (value: string, row: any) => (
+                dataIndex: 'comment_html',
+                render: (html: string | null, row: any) => (
                     <div className="comment-content">
                         <div className="comment-meta">
                             {firekylin.formatTime(row.inserted_at)}{i18n.t(" 于")}{' '}
@@ -162,7 +162,16 @@ export default function Comment(props: any) {
                                 {row.post_title}
                             </a>
                         </div>
-                        <div className="comment-body">{value}</div>
+                        {typeof html === 'string' ? (
+                            <div
+                                className="comment-body"
+                                dangerouslySetInnerHTML={{ __html: html }}
+                            />
+                        ) : (
+                            <div className="comment-body comment-body-plain">
+                                {row.comment}
+                            </div>
+                        )}
                     </div>
                 ),
             },
