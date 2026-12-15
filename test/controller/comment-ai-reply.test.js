@@ -110,15 +110,22 @@ test('commenters can reply to their own comments but cannot reply to others or u
   assert.equal(created, 1);
 });
 
-test('commenter list includes all statuses and always filters by current user', async t => {
+test('commenter list filters by current user and renders all statuses without changing the source', async t => {
   const previous = global.think;
   t.after(() => { global.think = previous });
-  global.think = {md5: () => 'avatar'};
+  global.think = {Service: class {}, md5: () => 'avatar'};
   const instance = new Controller();
-  instance.userInfo = {id: 12, type: 4};
+  instance.userInfo = {id: 12, type: firekylin.USER_COMMENTER};
   instance.get = () => undefined;
   instance.success = data => data;
-  const rows = ['approved', 'waiting', 'spam'].map((status, id) => ({id, status, user_id: '12'}));
+  const comments = [
+    '<p>Hi <strong>there</strong></p>',
+    '**Hello**\n<img class="wl-emoji" src="/smile.png" onerror="alert(1)">',
+    '<script>alert(1)</script>\n\n[example](https://example.com)'
+  ];
+  const rows = ['approved', 'waiting', 'spam'].map((status, id) => ({
+    id, status, user_id: '12', comment: comments[id]
+  }));
   instance.model = name => {
     assert.notEqual(name, 'options');
     return {
@@ -136,6 +143,14 @@ test('commenter list includes all statuses and always filters by current user', 
   const result = await instance.getAction();
   assert.equal(result.total, 3);
   assert.deepEqual(result.data.map(row => row.status), ['approved', 'waiting', 'spam']);
+  assert.deepEqual(result.data.map(row => row.orig), comments);
+  const [approved, waiting, spam] = result.data.map(row => row.comment);
+  assert.equal(approved.trim(), comments[0]);
+  assert.match(waiting, /<strong>Hello<\/strong><br>/);
+  assert.match(waiting, /<img class="wl-emoji" src="\/smile.png">/);
+  assert.doesNotMatch(waiting, /onerror/);
+  assert.match(spam, /<a href="https:\/\/example.com"/);
+  assert.doesNotMatch(spam, /<script|alert\(1\)/);
 });
 
 test('editor replies require ownership of the comment or its post', async() => {

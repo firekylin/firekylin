@@ -53,6 +53,24 @@
 .comment-body {
   color: #333;
   line-height: 1.6;
-  white-space: pre-wrap;
   word-break: break-word;
+
+  > :last-child {
+    margin-bottom: 0;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  img.wl-emoji {
+    height: 1.5em;
+    vertical-align: middle;
+  }
+}
+
+.comment-body-plain,
+.comment-body pre {
+  white-space: pre-wrap;
 }
