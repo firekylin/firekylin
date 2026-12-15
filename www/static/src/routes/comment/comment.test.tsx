@@ -11,24 +11,24 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-function renderComment(comment: string, comment_html?: string) {
+function renderComment(comment: string | null, orig?: string) {
     vi.stubGlobal('SysConfig', { userInfo: { type: 1 } });
     vi.stubGlobal('ResizeObserver', class {
         observe() {}
         unobserve() {}
         disconnect() {}
     });
-    const row = { id: 1, status: 'waiting', comment, comment_html };
+    const row = { id: 1, status: 'waiting', comment, orig };
     vi.mocked(http.get).mockReturnValue(
         of({ errno: 0, errmsg: '', data: { total: 1, data: [row] } }),
     );
     render(<Comment />);
 }
 
-it('renders the server preview and keeps the original comment for editing', async () => {
+it('renders Waline comment HTML and edits the original source', async () => {
     const emoji = '<img class="wl-emoji" src="/smile.png" alt="微笑">';
     const source = `**你好** ${emoji}`;
-    renderComment(source, `<p><strong>你好</strong> ${emoji}</p>`);
+    renderComment(`<p><strong>你好</strong> ${emoji}</p>`, source);
 
     expect(screen.getByText('你好', { selector: 'strong' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: '微笑' })).toHaveClass('wl-emoji');
@@ -38,7 +38,14 @@ it('renders the server preview and keeps the original comment for editing', asyn
     expect(within(dialog).getByRole('textbox')).toHaveValue(source);
 });
 
-it('shows the original comment as text when the preview is missing', () => {
+it('shows orig as text when comment rendering fails', () => {
+    const source = '<strong>原文</strong>';
+    renderComment(null, source);
+
+    expect(screen.getByText(source)).toBeInTheDocument();
+});
+
+it('treats legacy responses without orig as plain text', () => {
     const source = '<strong>原文</strong>';
     renderComment(source);
 

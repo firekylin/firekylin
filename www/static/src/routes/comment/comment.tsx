@@ -149,7 +149,7 @@ export default function Comment(props: any) {
             },
             {
                 title: i18n.t("内容"),
-                dataIndex: 'comment_html',
+                dataIndex: 'comment',
                 render: (html: string | null, row: any) => (
                     <div className="comment-content">
                         <div className="comment-meta">
@@ -162,14 +162,14 @@ export default function Comment(props: any) {
                                 {row.post_title}
                             </a>
                         </div>
-                        {typeof html === 'string' ? (
+                        {typeof row.orig === 'string' && typeof html === 'string' ? (
                             <div
                                 className="comment-body"
                                 dangerouslySetInnerHTML={{ __html: html }}
                             />
                         ) : (
                             <div className="comment-body comment-body-plain">
-                                {row.comment}
+                                {row.orig ?? row.comment}
                             </div>
                         )}
                     </div>
@@ -227,7 +227,10 @@ export default function Comment(props: any) {
                         <Button
                             size="small"
                             onClick={() =>
-                                legacy.setState({ editing: row, content: row.comment })
+                                legacy.setState({
+                                    editing: row,
+                                    content: row.orig ?? row.comment,
+                                })
                             }
                         >
                             {i18n.t("编辑")}

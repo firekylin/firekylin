@@ -143,8 +143,8 @@ test('commenter list filters by current user and renders all statuses without ch
   const result = await instance.getAction();
   assert.equal(result.total, 3);
   assert.deepEqual(result.data.map(row => row.status), ['approved', 'waiting', 'spam']);
-  assert.deepEqual(result.data.map(row => row.comment), comments);
-  const [approved, waiting, spam] = result.data.map(row => row.comment_html);
+  assert.deepEqual(result.data.map(row => row.orig), comments);
+  const [approved, waiting, spam] = result.data.map(row => row.comment);
   assert.equal(approved.trim(), comments[0]);
   assert.match(waiting, /<strong>Hello<\/strong><br>/);
   assert.match(waiting, /<img class="wl-emoji" src="\/smile.png">/);

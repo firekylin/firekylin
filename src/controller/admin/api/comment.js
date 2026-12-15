@@ -75,7 +75,8 @@ module.exports = class extends Base {
       }
       return {
         ...item,
-        comment_html: commentHtml,
+        orig: item.comment,
+        comment: commentHtml,
         can_moderate: Number(this.userInfo.type) === global.firekylin.USER_ADMIN ||
           (Number(this.userInfo.type) === global.firekylin.USER_EDITOR && post &&
             String(post.user_id) === String(this.userInfo.id)),
