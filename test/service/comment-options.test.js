@@ -2,6 +2,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
+
+global.think = {Service: class {}, isEmpty: value => !Object.keys(value).length};
+
 const originalLoad = Module._load;
 let Controller;
 try {
@@ -12,7 +15,6 @@ try {
   };
   Controller = require('../../src/controller/admin/api/options');
 } finally {Module._load = originalLoad;}
-global.think = {isEmpty: value => !Object.keys(value).length};
 
 test('saving one comment settings tab retains other sections and stored password', async() => {
   const saved = {audit: true, pageSize: 20, smtpHost: 'smtp.example.com', smtpPass: 'stored-password', mailNotify: true};

@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const routerREST = require('think-router-rest');
 const pluginRoutes = require('../plugin/middleware');
+const aiAudit = require('../middleware/ai-audit');
+const i18n = require('../middleware/i18n');
 const permalinkRoutes = require('../middleware/permalink');
 const builtinMcp = require('../mcp/middleware');
 const {oauthMiddleware} = require('../mcp/oauth-middleware');
@@ -44,7 +46,7 @@ if (!isVercel) {
 }
 
 module.exports = [
-  {handle: require('../middleware/ai-audit')},
+  {handle: aiAudit},
   {
     handle: builtinMcp
   },
@@ -79,7 +81,7 @@ module.exports = [
     }
   },
   {
-    handle: require('../middleware/i18n')
+    handle: i18n
   },
   {
     handle: pluginRoutes

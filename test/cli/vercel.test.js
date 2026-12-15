@@ -134,6 +134,7 @@ test('uses JSON errors without loading theme configuration on Vercel', () => {
 
   global.think = {
     env: 'vercel',
+    Controller: class {},
     isCli: false,
     isPrevent: () => false,
     ROOT_PATH: '/tmp/firekylin-package'

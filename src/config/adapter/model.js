@@ -1,9 +1,23 @@
+const path = require('path');
 const mysql = require('think-model-mysql2');
 const pgsql = require('think-model-postgresql');
 const {getContext} = require('../../../lib/project-context');
 
+let context;
+let legacyModule;
+try {
+  context = getContext();
+  legacyModule = context.legacy ? require('../db') : undefined; // eslint-disable-line import/extensions
+} catch {
+  // The legacy installer creates db.js on setup. Use environment settings until then.
+}
+const legacyDatabase = legacyModule?.default || legacyModule;
+const projectDatabase = context?.legacy ? undefined : context?.config?.database;
+const type = projectDatabase?.type || legacyDatabase?.type || process.env.FK_DB_MODE || 'mysql';
+const sqlite = type === 'sqlite' ? require('think-model-sqlite') : undefined;
+
 const isDev = think.env === 'development';
-let msc = {
+const msc = projectDatabase || (legacyDatabase?.type && legacyDatabase.adapter?.[type]) || {
   host: process.env.FK_DB_HOST,
   port: process.env.FK_DB_PORT,
   database: process.env.FK_DB_DATABASE,
@@ -14,22 +28,6 @@ let msc = {
   path: process.env.FK_DB_PATH,
   ssl: process.env.FK_DB_SSL,
 };
-let type = process.env.FK_DB_MODE || 'mysql';
-try {
-  const context = getContext();
-  if (!context.legacy) {
-    type = context.config.database.type;
-    msc = context.config.database;
-  } else {
-    let dbConfig = require('../db'); // eslint-disable-line import/extensions
-    dbConfig = dbConfig.default || dbConfig;
-    if (!dbConfig.type) throw new Error();
-    type = dbConfig.type;
-    msc = dbConfig.adapter[type];
-  }
-} catch (e) {
-  //eslint-disable-line
-}
 const mysqlEncoding = msc.encoding || 'utf8mb4';
 
 module.exports = {
@@ -78,12 +76,12 @@ module.exports = {
     ssl: msc.ssl ? { rejectUnauthorized: false } : false,
   },
   sqlite: {
-    handle: type === 'sqlite' ? require('think-model-sqlite') : undefined,
+    handle: sqlite,
     path: process.env.FIREKYLIN_PROJECT_PATH && msc.path
-      ? require('path').dirname(require('path').resolve(process.env.FIREKYLIN_PROJECT_PATH, msc.path))
+      ? path.dirname(path.resolve(process.env.FIREKYLIN_PROJECT_PATH, msc.path))
       : msc.path,
     database: process.env.FIREKYLIN_PROJECT_PATH && msc.path
-      ? require('path').basename(msc.path, '.sqlite')
+      ? path.basename(msc.path, '.sqlite')
       : msc.database,
     prefix: msc.prefix
   }

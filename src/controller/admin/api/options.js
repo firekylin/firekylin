@@ -1,6 +1,7 @@
 const {SUPPORTED_LOCALES} = require('../../../service/i18n');
 const captcha = require('../../../service/captcha');
 const adminOptions = require('../../../service/admin-options');
+const {sendTestEmail} = require('../../../service/comment');
 const speakeasy = require('speakeasy');
 const PushToFirekylin = require('../../../service/push-to-firekylin');
 const Base = require('./base');
@@ -55,7 +56,7 @@ module.exports = class extends Base {
       const options = await this.model('options').getOptions(true);
       const saved = options.comment || {};
       try {
-        await require('../../../service/comment').sendTestEmail({
+        await sendTestEmail({
           ...saved, ...config, smtpPass: config.smtpPass || saved.smtpPass || ''
         }, recipient, options);
         return this.success({message: '测试邮件已提交给邮件服务器，请检查收件箱'});

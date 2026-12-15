@@ -1,7 +1,9 @@
 'use strict';
 
-
 const Base = require('./base');
+const auth = require('../../../service/admin-auth');
+const {editorFeatures} = require('../../../service/ai-editor-features');
+const {createCommentRenderer} = require('../../../service/comment-markdown');
 const CommentModerationService = require('../../../service/comment-moderation');
 const permalink = require('../../../service/permalink');
 
@@ -58,7 +60,7 @@ module.exports = class extends Base {
       postIds.length ? this.model('post').where({id: ['IN', postIds]})
         .field('id,title,pathname,type,create_time,user_id')
         .select() : [],
-      data.length ? require('../../../service/comment').createCommentRenderer() : null
+      data.length ? createCommentRenderer() : null
     ]);
     const userMap = new Map(users.map(user => [String(user.id), user]));
     const postMap = new Map(posts.map(post => [Number(post.id), post]));
@@ -89,8 +91,7 @@ module.exports = class extends Base {
       };
     });
     const features = Number(this.userInfo.type) === global.firekylin.USER_COMMENTER ? {}
-      : await require('../../../service/ai-editor-features')
-        .editorFeatures(global.firekylin?.plugins, this.model('options'));
+      : await editorFeatures(global.firekylin?.plugins, this.model('options'));
     return this.success({features, page, pageSize, total: Number(total), keyword, author, data: rows});
   }
 
@@ -98,7 +99,6 @@ module.exports = class extends Base {
     const id = Number(this.post('id'));
     if (!Number.isSafeInteger(id) || id <= 0) return this.fail('PARAMS_ERROR');
     if (['reply', 'suggestReply'].includes(this.post('operation'))) {
-      const auth = require('../../../service/admin-auth');
       const isCommenter = Number(this.userInfo.type) === global.firekylin.USER_COMMENTER;
       const isEditor = Number(this.userInfo.type) === global.firekylin.USER_EDITOR;
       if (Number(this.userInfo.type) !== global.firekylin.USER_ADMIN && !isCommenter && !isEditor) {
@@ -119,8 +119,7 @@ module.exports = class extends Base {
         }
       }
       if (this.post('operation') === 'suggestReply') {
-        const features = await require('../../../service/ai-editor-features')
-      .editorFeatures(global.firekylin?.plugins, this.model('options'));
+        const features = await editorFeatures(global.firekylin?.plugins, this.model('options'));
         if (!features.commentReply) return this.fail('建议回复尚未开启');
         const tone = this.post('tone') || '亲切口吻';
         if (!['亲切口吻', '专业口吻', '诙谐口吻'].includes(tone)) return this.fail('无效的口吻');

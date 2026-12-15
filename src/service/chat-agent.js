@@ -2,6 +2,7 @@
 const {randomUUID, createHash} = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const permalink = require('./permalink');
 const PostCommand = require('./post-command');
 const {messageContent, messageImages} = require('./chat-attachments');
 const vision = require('../ai/vision');
@@ -102,7 +103,7 @@ class ChatAgent {
         verified = {...(typeof result === 'object' ? result : {id}),
           post: await this.registry.execute('posts.get_managed', {id: Number(id)}, this.context(user))};
         const options = await this.getModel('options').getOptions();
-        verified.post.url = require('./permalink').generate(0, verified.post, options);
+        verified.post.url = permalink.generate(firekylin.POST_ARTICLE, verified.post, options);
         verified.post_url = verified.post.url;
       }
       await this.store.model('chat/action').where({id: action.id}).update({status: 'completed',
