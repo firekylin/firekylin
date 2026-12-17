@@ -52,6 +52,7 @@
     "@uiw/codemirror-theme-monokai": "^4.25.12",
     "@vercel/blob": "^2.8.1",
     "@vercel/global-config": "^1.5.1",
+    "@waline/core": "^0.1.0",
     "codemirror-lang-eta": "^1.0.2",
     "dayjs": "^1.11.23",
     "dompurify": "^3.5.1",

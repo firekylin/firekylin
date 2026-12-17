@@ -247,6 +247,9 @@ importers:
       '@vercel/global-config':
         specifier: ^1.5.1
         version: 1.5.1
+      '@waline/core':
+        specifier: ^0.1.0
+        version: 0.1.0
       codemirror-lang-eta:
         specifier: ^1.0.2
         version: 1.0.2
@@ -2257,6 +2260,10 @@ packages:
 
   '@vitest/spy@5.0.5':
     resolution: {integrity: sha512-lwJRExuH417257Q5wv9QYugN9IMJkoxcrKrYxGPQkBzl7wlNpTUxD/5yNX4ESKVUIShKPgkGchYPFMWOOk0wzw==}
+
+  '@waline/core@0.1.0':
+    resolution: {integrity: sha512-UGjmhzOAKVyAWyl2Z/l/hbDOKitbXNBl70Jmmim7LU9lXHBJtxE+OlbYQKMvr+UmL8FzYbxT/aetZBvaiXxMNg==}
+    engines: {node: '>=22'}
 
   '@xmldom/xmldom@0.9.12':
     resolution: {integrity: sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==}
@@ -7110,6 +7117,8 @@ snapshots:
       vite: 8.3.4(@types/node@26.6.5)(less@4.9.1)
 
   '@vitest/spy@5.0.5': {}
+
+  '@waline/core@0.1.0': {}
 
   '@xmldom/xmldom@0.9.12': {}
 

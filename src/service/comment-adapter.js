@@ -41,8 +41,14 @@ class ModelAdapter {
   async select(where = {}, options = {}) {
     let query = this.model.where(dbWhere(where));
     if (options.field) query = query.field(options.field.map(dbField).join(','));
-    if (options.order) query = query.order(options.order.map(item => `${dbField(item.field)} ${item.direction.toUpperCase()}`).join(','));
-    else if (options.desc) query = query.order(`${dbField(options.desc)} DESC`);
+    if (options.order) {
+      const order = Object.fromEntries(options.order.map(({field, direction}) => [
+        // Keep Firekylin's most-liked ordering for Waline's virtual popularity field.
+        field === 'popularity' ? 'like' : dbField(field),
+        direction.toUpperCase()
+      ]));
+      query = query.order(order);
+    } else if (options.desc) query = query.order(`${dbField(options.desc)} DESC`);
     if (options.limit) query = query.limit(options.offset || 0, options.limit);
     return (await query.select()).map(apiRow);
   }
