@@ -3,7 +3,7 @@
 
 const captcha = require('./captcha');
 const crypto = require('crypto');
-const {createCommentCore, CommentError} = require('../vendor/comment-core.cjs');
+const {createWalineCore, WalineError: CommentError} = require('@waline/core');
 const adminAuth = require('./admin-auth');
 const {ModelAdapter, CommentAdapter, UserAdapter} = require('./comment-adapter');
 const parseUserAgent = require('ua-parser-js');
@@ -11,6 +11,21 @@ const permalink = require('./permalink');
 const {emit, filterStrict} = require('../plugin/runtime');
 
 const {createCommentMarkdown} = require('./comment-markdown');
+
+function createCommentCore(options) {
+  const core = createWalineCore(options);
+  // Waline uses the same email lookup for login and profile reads. Only login needs the hash.
+  const login = (input, ctx) => {
+    const Users = {
+      select: where => options.models.Users.select(where, {
+        field: ['id', 'email', 'url', 'display_name', 'type', 'avatar', 'password', '2fa', 'label']
+      })
+    };
+    const loginCore = createWalineCore({...options, models: {...options.models, Users}});
+    return loginCore.auth.login(input, ctx);
+  };
+  return {...core, auth: {...core.auth, login}};
+}
 
 function smtpSettings(config, options, env = process.env) {
   env = {

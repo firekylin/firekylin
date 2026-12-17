@@ -2,7 +2,8 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {createCommentCore} = require('../../src/vendor/comment-core.cjs');
+const {createWalineCore} = require('@waline/core');
+const {CommentAdapter} = require('../../src/service/comment-adapter');
 
 class MemoryModel {
   constructor() { this.rows = []; this.nextId = 1 }
@@ -45,9 +46,9 @@ class MemoryModel {
   async delete(where) { this.rows = this.rows.filter(row => !this.matches(row, where)) }
 }
 
-test('vendored comment core creates, lists and counts comments', async() => {
+test('Waline core creates, lists and counts comments', async() => {
   const Comment = new MemoryModel();
-  const core = createCommentCore({
+  const core = createWalineCore({
     models: {Comment, Counter: new MemoryModel(), Users: new MemoryModel()},
     services: {markdown: {render: value => `<p>${value}</p>`}}
   });
@@ -60,16 +61,19 @@ test('vendored comment core creates, lists and counts comments', async() => {
   assert.deepEqual(await core.comment.count({url: '/post/hello.html'}, ctx), [1]);
 });
 
-test('vendored comment core keeps waiting comments private', async() => {
+test('Waline core keeps waiting comments private', async() => {
   const Comment = new MemoryModel();
-  const core = createCommentCore({models: {Comment, Counter: new MemoryModel(), Users: new MemoryModel()}, config: {audit: true}});
+  const core = createWalineCore({
+    models: {Comment, Counter: new MemoryModel(), Users: new MemoryModel()},
+    config: {audit: true}
+  });
   const ctx = {headers: {}, state: {}, ip: '127.0.0.1'};
   await core.comment.create({url: '/post/a.html', comment: 'Review me'}, ctx);
   assert.equal((await core.comment.list({path: '/post/a.html'}, ctx)).count, 0);
 });
 
 test('comment list includes parsed browser and operating system', async() => {
-  const core = createCommentCore({
+  const core = createWalineCore({
     models: {Comment: new MemoryModel(), Counter: new MemoryModel(), Users: new MemoryModel()},
     services: {userAgent: {parse: require('ua-parser-js')}}
   });
@@ -84,8 +88,8 @@ test('comment list includes parsed browser and operating system', async() => {
   assert.equal(unknown.data[0].os, '');
 });
 
-test('vendored comment core rejects anonymous comments when login is required', async() => {
-  const core = createCommentCore({
+test('Waline core rejects anonymous comments when login is required', async() => {
+  const core = createWalineCore({
     models: {Comment: new MemoryModel(), Counter: new MemoryModel(), Users: new MemoryModel()},
     config: {forceLogin: true}
   });
@@ -97,24 +101,79 @@ test('vendored comment core rejects anonymous comments when login is required', 
   );
 });
 
-test('vendored comment core explicitly requests the password only during login', async() => {
-  let selectedFields;
-  const Users = {
-    async select(_where, options = {}) {
-      selectedFields = options.field;
-      return [{objectId: '1', email: 'user@example.com', password: 'hash', type: 'guest'}];
+test('comment login verifies the password without exposing it in profiles or sessions', async t => {
+  const previousThink = global.think;
+  const previousFirekylin = global.firekylin;
+  global.think = {Service: class {}, md5: value => value};
+  global.firekylin = {USER_COMMENTER: 4, USER_AVAILABLE: 1};
+  t.after(() => {
+    global.think = previousThink;
+    global.firekylin = previousFirekylin;
+  });
+  const CommentService = require('../../src/service/comment');
+  const email = 'user@example.com';
+  const user = {
+    where() {
+      return this;
+    },
+    field(fields) {
+      this.fields = fields.split(',');
+      return this;
+    },
+    async select() {
+      return [{
+        id: 1, email, type: firekylin.USER_COMMENTER, status: firekylin.USER_AVAILABLE, password: 'hash'
+      }];
+    },
+    checkPassword({password}, value) {
+      return password === 'hash' && value === 'salt-password';
     }
   };
-  const core = createCommentCore({
-    models: {Comment: new MemoryModel(), Counter: new MemoryModel(), Users},
-    services: {
-      password: {verify: async() => true},
-      token: {sign: async() => 'token'}
-    }
-  });
-
-  const result = await core.auth.login({email: 'user@example.com', password: 'password'}, {state: {}});
-  assert.ok(selectedFields.includes('password'));
+  const models = {
+    options: {getOptions: async() => ({password_salt: 'salt-', jwt_secret: 'test-secret'})},
+    user
+  };
+  const {core} = await new CommentService().create({model: name => models[name]});
+  const ctx = {state: {}};
+  const result = await core.auth.login({email, password: 'password'}, ctx);
+  assert.ok(user.fields.includes('password'));
   assert.equal(result.password, undefined);
-  assert.equal(result.token, 'token');
+  assert.ok(result.token);
+  await assert.rejects(core.auth.login({email, password: 'wrong'}, ctx), {code: 'LOGIN_FAILED'});
+
+  const session = await core.auth.resolveSession({token: result.token}, ctx);
+  assert.equal(session.email, email);
+  assert.equal(session.password, undefined);
+  assert.ok(!user.fields.includes('password'));
+  const profile = await core.user.get({email}, {state: {userInfo: {type: 'administrator'}}});
+  assert.equal(profile.email, email);
+  assert.equal(profile.password, undefined);
+});
+
+test('Waline hottest sorting uses Firekylin likes before pagination', async t => {
+  const Model = require('think-model/lib/model');
+  const model = new Model('comment', {
+    handle: require('think-model-sqlite'),
+    database: 'comment-order',
+    path: ':memory:',
+    prefix: 'test_',
+    logConnect: false
+  });
+  const socket = model.db().query.socket();
+  t.after(() => socket.close());
+  await model.query(`CREATE TABLE test_comment (
+    id INTEGER PRIMARY KEY, post_id INTEGER, rid TEXT, status TEXT, sticky INTEGER, "like" INTEGER
+  )`);
+  await model.query(`INSERT INTO test_comment VALUES
+    (1, 42, NULL, 'approved', 0, 10),
+    (2, 42, NULL, 'approved', 0, 1),
+    (3, 42, NULL, 'approved', 1, 0)`);
+  const Comment = new CommentAdapter(model, async() => 42);
+  const core = createWalineCore({models: {Comment, Counter: new MemoryModel(), Users: new MemoryModel()}});
+  const result = await core.comment.list({
+    path: '/post/hello.html',
+    sortBy: 'like_desc',
+    pageSize: 2
+  }, {state: {}});
+  assert.deepEqual(result.data.map(item => item.objectId), ['3', '1']);
 });
