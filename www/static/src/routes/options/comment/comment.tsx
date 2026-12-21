@@ -64,6 +64,7 @@ function createCommentState() {
             reactionImages: Array.isArray(comment.reaction) ? comment.reaction.join('\n') : '',
             imageUploader: comment.imageUploader !== false, highlighter: comment.highlighter !== false,
             texRenderer: comment.texRenderer !== false, search: comment.search !== false,
+            annotation: comment.annotation === true,
             noCopyright: Boolean(comment.noCopyright), noRss: Boolean(comment.noRss),
             forbiddenWords: lines(comment.forbiddenWords).join('\n'),
             disallowIPList: lines(comment.disallowIPList).join('\n'),
@@ -78,7 +79,7 @@ function createCommentState() {
         },
     };
 }
-const SECTION_KEYS: Record<string, string[]> = {"basic": ["audit", "forceLogin", "pageSize", "locale", "ipQps"], "display": ["commentSorting", "dark", "meta", "requiredMeta", "wordLimit", "emoji", "reaction", "imageUploader", "highlighter", "texRenderer", "search", "noCopyright", "noRss"], "mail": ["mailNotify", "smtpHost", "smtpPort", "smtpSecure", "smtpUser", "smtpPass", "smtpFrom", "authorEmail", "mailSubjectTemplate", "mailBodyTemplate"], "security": ["forbiddenWords", "disallowIPList", "likeIncMax", "levels", "avatarProxy"]};
+const SECTION_KEYS: Record<string, string[]> = {"basic": ["audit", "forceLogin", "pageSize", "locale", "ipQps"], "display": ["commentSorting", "dark", "meta", "requiredMeta", "wordLimit", "emoji", "reaction", "imageUploader", "highlighter", "texRenderer", "search", "noCopyright", "noRss", "annotation"], "mail": ["mailNotify", "smtpHost", "smtpPort", "smtpSecure", "smtpUser", "smtpPass", "smtpFrom", "authorEmail", "mailSubjectTemplate", "mailBodyTemplate"], "security": ["forbiddenWords", "disallowIPList", "likeIncMax", "levels", "avatarProxy"]};
 
 function CommentForm(props: CommentProps) {
     useTranslation('admin');
@@ -147,6 +148,7 @@ function CommentForm(props: CommentProps) {
                 highlighter: Boolean(values.highlighter),
                 texRenderer: Boolean(values.texRenderer),
                 search: Boolean(values.search),
+                annotation: values.annotation === true,
                 noCopyright: Boolean(values.noCopyright),
                 noRss: Boolean(values.noRss),
                 forbiddenWords: lines(values.forbiddenWords),
@@ -321,6 +323,15 @@ function CommentForm(props: CommentProps) {
                                 name="imageUploader"
                                 valuePropName="checked"
                                 initialValue={comment.imageUploader}
+                            >
+                                <Switch />
+                            </Form.Item>
+                            <Form.Item
+                                label={i18n.t("划词评论")}
+                                name="annotation"
+                                valuePropName="checked"
+                                initialValue={comment.annotation}
+                                extra={i18n.t("仅在支持划词评论的公开文章主题中启用")}
                             >
                                 <Switch />
                             </Form.Item>

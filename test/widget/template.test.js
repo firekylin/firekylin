@@ -43,7 +43,7 @@ test('native themes render comments through the template helper', () => {
   const page = fs.readFileSync(path.join(root, 'page.eta'), 'utf8');
   const client = fs.readFileSync(path.join(__dirname, '../../www/theme/firekylin/res/js/firekylin.js'), 'utf8');
 
-  assert.match(post, /firekylin\.comment\(\)/);
+  assert.match(post, /firekylin\.comment\(\{annotationRoot: '#page-post \.entry-content'\}\)/);
   assert.match(page, /firekylin\.comment\(\)/);
   assert.doesNotMatch(client, /@waline\/client|commentConfig|WALINE_USER/);
 });

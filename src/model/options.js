@@ -93,6 +93,7 @@ module.exports = class extends think.Model {
       highlighter: true,
       texRenderer: true,
       search: true,
+      annotation: false,
       noCopyright: false,
       noRss: false,
       forbiddenWords: [],

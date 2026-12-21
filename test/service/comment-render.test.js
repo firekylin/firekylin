@@ -45,7 +45,7 @@ test('comment helper renders a self-contained forced-login comment block', () =>
 
 test('comment helper uses a pinned client by default and rejects unsafe resource URLs', () => {
   const service = new CommentRender();
-  assert.match(service.render(controller()), /@waline\/client@3\.16\.0\/dist\/waline\.js/);
+  assert.match(service.render(controller()), /@waline\/client@3\.18\.0\/dist\/waline\.js/);
   assert.throws(
     () => service.render(controller(), {resourceURL: 'javascript:alert(1)'}),
     /resourceURL must be an HTTP\(S\) or root-relative URL/
@@ -94,4 +94,16 @@ test('comment auto locale follows the site without overriding explicit legacy ch
   assert.match(render('auto'), /Loading comments/);
   assert.match(render('jp'), /&quot;lang&quot;:&quot;jp&quot;/);
   assert.match(render('zh-CN'), /&quot;lang&quot;:&quot;zh-CN&quot;/);
+});
+
+test('native annotations require the admin setting and an explicit theme root', () => {
+  const service = new CommentRender();
+  const enabled = () => controller({options: {siteUrl: 'https://example.com', comment: {annotation: true}}});
+  const root = {annotationRoot: '.entry-content'};
+  assert.doesNotMatch(service.render(controller(), root), /annotation\.js/);
+  assert.doesNotMatch(service.render(enabled()), /annotation\.js/);
+  const output = service.render(enabled(), {...root, resourceURL: '/assets/waline/dist'});
+  assert.match(output, /&quot;annotationRoot&quot;:&quot;\.entry-content&quot;/);
+  assert.match(output, /\/assets\/waline\/dist\/annotation\.js/);
+  assert.equal(service.render({...enabled(), get: () => true}, root), '');
 });

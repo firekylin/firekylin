@@ -129,7 +129,7 @@ CREATE TABLE fk_user (
 
 CREATE TABLE fk_comment (
   id INTEGER PRIMARY KEY AUTOINCREMENT, comment TEXT NOT NULL, url TEXT NOT NULL,
-  mail TEXT, nick TEXT, link TEXT, pid TEXT, rid TEXT, ua TEXT, ip TEXT, user_id TEXT,
+  anchor TEXT, mail TEXT, nick TEXT, link TEXT, pid TEXT, rid TEXT, ua TEXT, ip TEXT, user_id TEXT,
   status TEXT NOT NULL DEFAULT 'approved', sticky INTEGER NOT NULL DEFAULT 0, "like" INTEGER NOT NULL DEFAULT 0,
   inserted_at DATETIME NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL
 );

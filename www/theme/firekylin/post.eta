@@ -33,6 +33,6 @@
     <% if (post.next && post.next.title) { %><a href="<%= archive.permalinkFor(post.next) %>" class="next"><%= post.next.title %> &raquo;</a><% } %>
   </nav>
   <% } %>
-  <%~ firekylin.comment() %>
+  <%~ firekylin.comment({annotationRoot: '#page-post .entry-content'}) %>
 </div>
 <% }) %>

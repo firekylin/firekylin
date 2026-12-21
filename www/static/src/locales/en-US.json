@@ -741,6 +741,8 @@
     "自定义互动图片": "Custom reaction images",
     "每行一个图片地址，最多 6 个；留空使用默认图标": "One image URL per line, up to 6. Leave blank to use the default icons.",
     "允许图片上传": "Allow image uploads",
+    "划词评论": "Text selection comments",
+    "仅在支持划词评论的公开文章主题中启用": "Only enabled on public articles in themes that support text selection comments",
     "代码高亮": "Syntax highlighting",
     "数学公式渲染": "Math rendering",
     "GIF 搜索": "GIF search",
