@@ -30,7 +30,9 @@ module.exports = class extends Base {
       let result;
       if (resource === 'comment') {
         if (method === 'GET') {
-          if (input.type === 'count') {
+          if (input.type === 'anchors') {
+            result = await core.comment.anchors(input, ctx);
+          } else if (input.type === 'count') {
             const url = typeof input.url === 'string' && input.url.includes(',') ? input.url.split(',') : input.url;
             result = await core.comment.count({url}, ctx);
           } else if (input.type === 'recent') {

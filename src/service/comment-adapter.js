@@ -109,7 +109,8 @@ class CommentAdapter extends ModelAdapter {
     return output;
   }
   async select(where = {}, options = {}) {
-    return super.select(await this.whereByPost(where), options);
+    const fields = options.field && [...new Set(['objectId', ...options.field])];
+    return super.select(await this.whereByPost(where), fields ? {...options, field: fields} : options);
   }
   async count(where = {}, options = {}) {
     if (options.group && options.group.includes('url') && Object.prototype.hasOwnProperty.call(where, 'url')) {

@@ -248,8 +248,8 @@ importers:
         specifier: ^1.5.1
         version: 1.5.1
       '@waline/core':
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: 0.2.0
+        version: 0.2.0
       codemirror-lang-eta:
         specifier: ^1.0.2
         version: 1.0.2
@@ -2261,8 +2261,8 @@ packages:
   '@vitest/spy@5.0.5':
     resolution: {integrity: sha512-lwJRExuH417257Q5wv9QYugN9IMJkoxcrKrYxGPQkBzl7wlNpTUxD/5yNX4ESKVUIShKPgkGchYPFMWOOk0wzw==}
 
-  '@waline/core@0.1.0':
-    resolution: {integrity: sha512-UGjmhzOAKVyAWyl2Z/l/hbDOKitbXNBl70Jmmim7LU9lXHBJtxE+OlbYQKMvr+UmL8FzYbxT/aetZBvaiXxMNg==}
+  '@waline/core@0.2.0':
+    resolution: {integrity: sha512-M+/kU3YL+4N4zp2p6Iy+YC8Pyk75RQDskWc2qr+2BHJ8NRRLvQscZDj815J0s3Y19DYGj8oU1O1PScjX1DT5Bw==}
     engines: {node: '>=22'}
 
   '@xmldom/xmldom@0.9.12':
@@ -7118,7 +7118,7 @@ snapshots:
 
   '@vitest/spy@5.0.5': {}
 
-  '@waline/core@0.1.0': {}
+  '@waline/core@0.2.0': {}
 
   '@xmldom/xmldom@0.9.12': {}
 

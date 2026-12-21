@@ -3,7 +3,7 @@
 const captcha = require('./captcha');
 const {coreTranslator} = require('./i18n-resources');
 
-const CLIENT_VERSION = '3.16.0';
+const CLIENT_VERSION = '3.18.0';
 const DEFAULT_RESOURCE_URL = `https://cdn.jsdelivr.net/npm/@waline/client@${CLIENT_VERSION}/dist`;
 
 function escapeHtml(value) {
@@ -52,6 +52,8 @@ module.exports = class extends think.Service {
     const captchaConfig = captcha.publicSettings(captcha.settings(controller.options));
     const captchaEnabled = captcha.enabled(captchaConfig, 'comment');
     const resourceURL = normalizeResourceURL(options.resourceURL);
+    const annotationRoot = settings.annotation === true && typeof options.annotationRoot === 'string'
+      ? options.annotationRoot.trim() : '';
     controller.commentRendered = true;
     const config = {
       serverURL: `${controller.options.siteUrl}/api/comment`,
@@ -77,7 +79,9 @@ module.exports = class extends think.Service {
       noCopyright: Boolean(settings.noCopyright),
       noRss: Boolean(settings.noRss),
       loadError: t('评论组件加载失败，请稍后重试。'),
+      ...(annotationRoot ? {annotationRoot} : {}),
       resources: {
+        ...(annotationRoot ? {annotation: `${resourceURL}/annotation.js`} : {}),
         script: `${resourceURL}/waline.js`,
         style: `${resourceURL}/waline.css`
       }
@@ -89,11 +93,71 @@ module.exports = class extends think.Service {
     const configJson = escapeHtml(JSON.stringify(config));
 
     return `<section id="comments" class="${className}">${titleHtml}<div class="fk-comment-container" data-comment-config="${configJson}">${escapeHtml(loadingText)}</div><script>(function(c){
-var start=function(){if(c.dataset.loaded)return;c.dataset.loaded='1';var o=JSON.parse(c.dataset.commentConfig),resources=o.resources;delete o.resources;o.el=c;o.path=location.pathname;
-if(!window.__FK_COMMENT_CLIENT__){window.__FK_COMMENT_CLIENT__=(function(){var l=document.createElement('link');l.rel='stylesheet';l.href=resources.style;document.head.appendChild(l);return import(resources.script)})()}
-var session=fetch(o.serverURL+'/api/token',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(r){return r.errno===0?r.data:null}).catch(function(){return null});
-Promise.all([window.__FK_COMMENT_CLIENT__,session]).then(function(r){var u=r[1];if(u&&u.objectId){u.remember=true;localStorage.setItem('WALINE_USER',JSON.stringify(u))}else{localStorage.removeItem('WALINE_USER')}c.textContent='';r[0].init(o)}).catch(function(){c.textContent=o.loadError})};
-if('IntersectionObserver'in window){var observer=new IntersectionObserver(function(entries){if(entries[0].isIntersecting){observer.disconnect();start()}},{rootMargin:'1000px'});observer.observe(c)}else{start()}
+  const options = JSON.parse(c.dataset.commentConfig);
+  const {resources, annotationRoot} = options;
+  delete options.resources;
+  delete options.annotationRoot;
+
+  let root;
+  if (annotationRoot) {
+    try {
+      const matches = document.querySelectorAll(annotationRoot);
+      if (matches.length === 1 && !matches[0].contains(c) && !c.contains(matches[0])) {
+        root = matches[0];
+      }
+    } catch {
+      // An invalid theme selector must not stop ordinary comments from loading.
+    }
+  }
+
+  const start = async () => {
+    if (c.dataset.loaded) return;
+    c.dataset.loaded = '1';
+    options.el = c;
+    options.path = location.pathname;
+    if (!window.__FK_COMMENT_CLIENT__) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = resources.style;
+      document.head.appendChild(link);
+      window.__FK_COMMENT_CLIENT__ = import(resources.script);
+    }
+
+    const session = fetch(options.serverURL + '/api/token', {credentials: 'same-origin'})
+      .then(response => response.json())
+      .then(result => result.errno === 0 ? result.data : null)
+      .catch(() => null);
+    const plugin = root
+      ? import(resources.annotation)
+        .then(({annotation}) => annotation({root, images: false, storage: 'native', exclude: ['.katex', '.mermaid']}))
+        .catch(() => null)
+      : null;
+    try {
+      const [client, user, annotation] = await Promise.all([window.__FK_COMMENT_CLIENT__, session, plugin]);
+      if (annotation) options.annotation = annotation;
+      if (user && user.objectId) {
+        user.remember = true;
+        localStorage.setItem('WALINE_USER', JSON.stringify(user));
+      } else {
+        localStorage.removeItem('WALINE_USER');
+      }
+      c.textContent = '';
+      client.init(options);
+    } catch {
+      c.textContent = options.loadError;
+    }
+  };
+
+  if (root || !('IntersectionObserver' in window)) {
+    start();
+  } else {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      start();
+    }, {rootMargin: '1000px'});
+    observer.observe(c);
+  }
 })(document.currentScript.previousElementSibling)</script></section>`;
   }
 };

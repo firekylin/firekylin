@@ -72,6 +72,19 @@ Widget 重名默认会阻止启动或渲染，并同时报告两个来源。不�
 <%~ firekylin.comment({resourceURL: '/assets/waline/dist'}) %>
 ```
 
+### 划词评论
+
+在后台「评论设置 → 展示设置」打开「划词评论」（默认关闭），并在文章模板中为
+评论组件指定一个只包含公开正文的唯一选择器。不要把评论区、私人内容或预览放进该容器。
+
+```eta
+<%~ firekylin.comment({annotationRoot: '.entry-content'}) %>
+```
+
+内置主题的文章模板已接入，普通独立页面不受影响。主题自建 Waline CDN 时，需要同时
+部署同版本的 `annotation.js` 及其依赖文件。开启后还未滚到评论区也可以划词；目前只启用文字，
+现有评论不需要回填锚点。
+
 ## 编辑器类型提示
 
 通过 `firekylin new` 创建的项目会在根目录包含 `firekylin.d.ts`。支持 TypeScript 类型服务的编辑器或 Eta 插件可据此补全内置 Widget 名称、参数、数据字段和实例方法；声明只提供编辑期提示，不会改变 Widget 的注册和运行行为。类型主体由 `firekylin` 依赖提供，因此升级依赖即可同步最新定义。已有项目也可以手动添加：

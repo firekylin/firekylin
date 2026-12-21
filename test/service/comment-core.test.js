@@ -177,3 +177,51 @@ test('Waline hottest sorting uses Firekylin likes before pagination', async t =>
   }, {state: {}});
   assert.deepEqual(result.data.map(item => item.objectId), ['3', '1']);
 });
+
+test('native anchors survive SQLite migration and preserve paged thread identity', async t => {
+  const Model = require('think-model/lib/model');
+  const {migrate} = require('../../src/service/migration/060-comment-anchor');
+  const model = new Model('comment', {
+    handle: require('think-model-sqlite'),
+    database: 'comment-anchors',
+    path: ':memory:',
+    prefix: 'test_',
+    logConnect: false
+  });
+  const socket = model.db().query.socket();
+  t.after(() => socket.close());
+  await model.query(`CREATE TABLE test_comment (
+    id INTEGER PRIMARY KEY, post_id INTEGER, rid TEXT, pid TEXT, comment TEXT, status TEXT, sticky INTEGER, "like" INTEGER
+  )`);
+  await model.query(`INSERT INTO test_comment VALUES (7, 42, NULL, NULL, 'Old comment', 'approved', 0, 0)`);
+  const migration = {getModel: () => model, config: {type: 'sqlite', sqlite: {prefix: 'test_'}}};
+  await migrate(migration);
+  await migrate(migration);
+  const [old] = await model.where({id: 7}).select();
+  assert.equal(old.anchor, null);
+  assert.equal(old.comment, 'Old comment');
+
+  const quote = exact => JSON.stringify({
+    version: 1,
+    quote: {exact, prefix: '', suffix: ''},
+    position: {start: 0, end: exact.length}
+  });
+  await model.add({id: 101, post_id: 42, status: 'approved', comment: 'First', anchor: quote('第一处')});
+  await model.add({id: 102, post_id: 42, status: 'approved', comment: 'Second', anchor: quote('第二处')});
+  await model.add({id: 103, post_id: 42, status: 'approved', comment: 'Reply', rid: '101', pid: '101'});
+  await model.add({id: 104, post_id: 42, status: 'waiting', comment: 'Waiting', anchor: quote('待审核')});
+  await model.add({id: 105, post_id: 43, status: 'approved', comment: 'Other article', anchor: quote('其他文章')});
+
+  const path = '/post/hello.html';
+  const Comment = new CommentAdapter(model, async url => url === path ? 42 : null);
+  const core = createWalineCore({models: {Comment, Counter: new MemoryModel(), Users: new MemoryModel()}});
+  const ctx = {state: {}};
+  const first = await core.comment.anchors({path, pageSize: 1}, ctx);
+  const second = await core.comment.anchors({path, pageSize: 1, page: 2}, ctx);
+  assert.equal(first.totalPages, 2);
+  assert.deepEqual([...first.anchors, ...second.anchors].map(({objectId, replyCount}) => [objectId, replyCount]),
+    [['101', 1], ['102', 0]]);
+  const threads = await core.comment.list({path, ids: '101,104,105'}, ctx);
+  assert.deepEqual(threads.data.map(item => item.objectId), ['101']);
+  assert.deepEqual(threads.data[0].children.map(item => item.objectId), ['103']);
+});

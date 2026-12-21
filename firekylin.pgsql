@@ -151,7 +151,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS fk_user_email_key ON fk_user(email text_ops);
 
 CREATE TABLE fk_comment (
     id SERIAL PRIMARY KEY, comment text NOT NULL, url character varying(512) NOT NULL,
-    mail character varying(255), nick character varying(255), link character varying(512),
+    anchor text, mail character varying(255), nick character varying(255), link character varying(512),
     pid character varying(64), rid character varying(64), ua text, ip character varying(64), user_id character varying(64),
     status character varying(32) NOT NULL DEFAULT 'approved', sticky integer NOT NULL DEFAULT 0,
     "like" integer NOT NULL DEFAULT 0, inserted_at timestamp NOT NULL, created_at timestamp NOT NULL, updated_at timestamp NOT NULL

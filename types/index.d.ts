@@ -527,7 +527,7 @@ declare namespace Firekylin {
     t: Translator;
     [key: string]: any;
     widget: WidgetFunction;
-    comment(options?: {className?: string; title?: string; loadingText?: string; resourceURL?: string}): string;
+    comment(options?: {className?: string; title?: string; loadingText?: string; resourceURL?: string; annotationRoot?: string}): string;
   }
 }
 

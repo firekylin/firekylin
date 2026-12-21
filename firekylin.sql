@@ -200,6 +200,7 @@ CREATE TABLE `fk_user` (
 CREATE TABLE `fk_comment` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
   `comment` text NOT NULL,
+  `anchor` text,
   `url` varchar(191) NOT NULL,
   `mail` varchar(255), `nick` varchar(255), `link` varchar(512),
   `pid` varchar(64), `rid` varchar(64), `ua` text, `ip` varchar(64), `user_id` varchar(64),
