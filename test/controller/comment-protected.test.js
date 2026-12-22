@@ -16,14 +16,24 @@ try {
 function setup({method = 'GET', input = {}, user = null, allowed = false} = {}) {
   const controller = new Controller(); let updated = false;
   const core = {comment: {
+    async create(input) {
+      return {link: input.link};
+    },
     async listRecent() {
       return [{url: '/page/public.html', comment: 'public'}, {url: '/page/secret.html', comment: 'secret'}];
     },
     async update() { updated = true; return {comment: 'secret'} }
   }};
-  const service = {create: async() => ({core, users: {}, options: {}, config: {}, tokenService: {}, avatarService: {},
-    resolvePostId: async url => url === '/page/public.html' || allowed ? 1 : null}),
-  context: async() => ({state: {userInfo: user}}), validateCommentInput() {}, syncCount: async() => {}};
+  const service = {
+    create: async() => ({
+      core, users: {}, options: {}, config: {}, tokenService: {}, avatarService: {},
+      resolvePostId: async url => url === '/page/public.html' || allowed ? 1 : null
+    }),
+    context: async() => ({state: {userInfo: user}}),
+    validateCommentTarget: async() => ({id: 1}),
+    validateCommentInput() {},
+    syncCount: async() => {}
+  };
   controller.ctx = {method, host: 'localhost', state: {}, get: () => '',
     throw(status, message) { throw Object.assign(new Error(message), {status}) },
     success(data) { this.body = {errno: 0, data} }};
@@ -38,6 +48,22 @@ test('recent comments exclude records on pages the visitor cannot access', async
   const {controller} = setup({input: {type: 'recent', count: '10'}});
   await controller.indexAction();
   assert.deepEqual(controller.ctx.body.data.map(item => item.comment), ['public']);
+});
+
+test('only signed-in comments with a cached null link use the current profile URL', async() => {
+  const user = {objectId: '7', url: 'https://example.com/'};
+  async function submittedLink(author, link) {
+    const input = {url: '/page/public.html', comment: 'Hello', link};
+    const {controller} = setup({method: 'POST', input, user: author});
+    await controller.indexAction();
+    return controller.ctx.body.data.link;
+  }
+
+  assert.equal(await submittedLink(user, null), user.url);
+  assert.equal(await submittedLink({...user, url: ''}, null), '');
+  assert.equal(await submittedLink(user, ''), '');
+  assert.equal(await submittedLink(user, 42), 42);
+  assert.equal(await submittedLink(null, null), null);
 });
 
 test('liking a protected comment requires access, while administrators can moderate', async() => {

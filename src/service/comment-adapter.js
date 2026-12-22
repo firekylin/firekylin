@@ -143,7 +143,7 @@ class UserAdapter extends ModelAdapter {
       id: String(row.id),
       email: row.email,
       display_name: row.display_name || row.name,
-      url: row.url,
+      url: row.url ?? '',
       avatar: row.avatar,
       ...(includePassword ? {password: row.password} : {}),
       label: row.comment_label,

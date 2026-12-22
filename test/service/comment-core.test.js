@@ -3,7 +3,9 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {createWalineCore} = require('@waline/core');
-const {CommentAdapter} = require('../../src/service/comment-adapter');
+const {CommentAdapter, UserAdapter} = require('../../src/service/comment-adapter');
+
+const userConstants = {USER_COMMENTER: 4, USER_AVAILABLE: 1};
 
 class MemoryModel {
   constructor() { this.rows = []; this.nextId = 1 }
@@ -101,11 +103,46 @@ test('Waline core rejects anonymous comments when login is required', async() =>
   );
 });
 
+test('signed-in users without a website can post plain and annotated comments', async() => {
+  const core = createWalineCore({
+    models: {Comment: new MemoryModel(), Counter: new MemoryModel(), Users: new MemoryModel()},
+    config: {forceLogin: true}
+  });
+  const adapter = new UserAdapter();
+  const row = {
+    id: 7,
+    name: 'Reader',
+    email: 'reader@example.com',
+    url: null,
+    type: userConstants.USER_COMMENTER,
+    status: userConstants.USER_AVAILABLE
+  };
+  const userInfo = adapter.toApi(row);
+  const ctx = {headers: {}, state: {userInfo}};
+  const input = {
+    url: '/post/hello.html',
+    nick: userInfo.display_name,
+    mail: userInfo.email,
+    link: userInfo.url
+  };
+  const plain = await core.comment.create({...input, comment: 'Plain'}, ctx);
+  assert.equal(plain.link, '');
+
+  const anchor = {
+    version: 1,
+    quote: {exact: 'Hello', prefix: '', suffix: ''},
+    position: {start: 0, end: 5}
+  };
+  const annotated = await core.comment.create({...input, comment: 'Annotated', anchor}, ctx);
+  assert.deepEqual(annotated.anchor, anchor);
+  assert.equal(adapter.toApi({...row, url: 'https://example.com/'}).url, 'https://example.com/');
+});
+
 test('comment login verifies the password without exposing it in profiles or sessions', async t => {
   const previousThink = global.think;
   const previousFirekylin = global.firekylin;
   global.think = {Service: class {}, md5: value => value};
-  global.firekylin = {USER_COMMENTER: 4, USER_AVAILABLE: 1};
+  global.firekylin = userConstants;
   t.after(() => {
     global.think = previousThink;
     global.firekylin = previousFirekylin;
@@ -122,7 +159,7 @@ test('comment login verifies the password without exposing it in profiles or ses
     },
     async select() {
       return [{
-        id: 1, email, type: firekylin.USER_COMMENTER, status: firekylin.USER_AVAILABLE, password: 'hash'
+        id: 1, email, url: null, type: firekylin.USER_COMMENTER, status: firekylin.USER_AVAILABLE, password: 'hash'
       }];
     },
     checkPassword({password}, value) {
@@ -137,12 +174,14 @@ test('comment login verifies the password without exposing it in profiles or ses
   const ctx = {state: {}};
   const result = await core.auth.login({email, password: 'password'}, ctx);
   assert.ok(user.fields.includes('password'));
+  assert.equal(result.url, '');
   assert.equal(result.password, undefined);
   assert.ok(result.token);
   await assert.rejects(core.auth.login({email, password: 'wrong'}, ctx), {code: 'LOGIN_FAILED'});
 
   const session = await core.auth.resolveSession({token: result.token}, ctx);
   assert.equal(session.email, email);
+  assert.equal(session.url, '');
   assert.equal(session.password, undefined);
   assert.ok(!user.fields.includes('password'));
   const profile = await core.user.get({email}, {state: {userInfo: {type: 'administrator'}}});
