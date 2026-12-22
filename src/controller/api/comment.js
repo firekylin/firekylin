@@ -44,6 +44,10 @@ module.exports = class extends Base {
         } else if (method === 'POST') {
           const post = await service.validateCommentTarget(this, input.url);
           service.validateCommentInput(input, ctx, config);
+          // Older Waline sessions may still send a null link from the cached profile.
+          if (input.link === null && ctx.state.userInfo) {
+            input.link = ctx.state.userInfo.url;
+          }
           input.captcha = input.captcha || input.turnstile || input.recaptchaV3;
           result = await core.comment.create(input, ctx);
           await service.syncCount(this, post.id);
