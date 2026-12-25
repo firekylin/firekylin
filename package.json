@@ -135,7 +135,7 @@
     "vite": "^8.3.4",
     "vitest": "^5.0.5"
   },
-  "repository": "https://github.com/lizheming/firekylin",
+  "repository": "https://github.com/firekylin/firekylin",
   "license": "MIT",
   "engines": {
     "node": "^22.13.0 || >=24"
